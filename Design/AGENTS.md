@@ -78,7 +78,7 @@ Do not mark `PASS` without reproducible evidence. Do not merge your own PR or pe
 - **Screenshot-specific warning:** mezger's Futaba 3F preset is 25T/**5.92mm**, not owner's SDS1601 25T/**4.9mm**. The screenshot's 6mm adjacent / 12mm outer arrangement **was NOT selected**. **P7 (3.5mm adjacent / 7mm outer) is OWNER-APPROVED**; source auto-generates hole count, so explicitly generate exactly three hole centers. Absolute H1 distance from spline axis remains unapproved. Design/18 contains verified source code and rules.
 - **Highest-risk blockers:** the chosen fully printed 25T/Ø4.90mm SDS1601 mating spline is untested (metal horn 21T proposal is historical and superseded); four 1.5mm carbon sockets do not all fit on actual print; the PCB Gerber/drill revisions and schematic/BOM must be reconciled before power.
 - **Software:** ESP-NOW needs TWO firmware sides (TX gamepad + RX XIAO ESP32-C3), explicit peer binding, neutral arm, receiver-side watchdog, STOP priority, no implicit dual-source takeover.
-- **Tasks:** rules-first requirement satisfied. TASK-001 isolated radio experiment is completed; no new implementation scope is approved. No CAD, PCB or flight firmware edits authorized.
+- **Tasks:** rules-first requirement satisfied. TASK-001 isolated radio experiment is completed; TASK-002 scoped gamepad input experiment alone is approved. No CAD, PCB or flight firmware edits authorized.
 
 ## First communication experiment — scoped owner approval recorded
 
@@ -86,4 +86,4 @@ AI-SW and SA must read the [approved immutable plan](https://github.com/nguyenbu
 
 ## 6. Current reality
 
-Full product Design is **DESIGN_DRAFT**. TASK-001 is **SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / LINK_TEST_PASS (functional bench only)**; Owner merge verified at 694ce52ce25e6220335782e3ba4680f6110941ae. Next TASK-002 [pre-task design](21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md) awaits scoped Owner approval and assignment. No actuator or flight authorization. Specialist roles are not independently running agents.
+Full product Design is **DESIGN_DRAFT**. TASK-001 is **SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / LINK_TEST_PASS (functional bench only)**; Owner merge verified at 694ce52ce25e6220335782e3ba4680f6110941ae. TASK-002 has scoped Owner approval at immutable design 08bb9e563f24b9d535ab03cfc4f81c8b68f56382 and active assignment [TASK-002](../Task/TASK-002-gamepad-input-mvp.md). AI-SW owns implementation; AI-HW supplies GP-HW-001 map. G2 flash permission remains pending; no new hardware write authorized by design approval. No actuator or flight authorization. Specialist roles are not independently running agents.
