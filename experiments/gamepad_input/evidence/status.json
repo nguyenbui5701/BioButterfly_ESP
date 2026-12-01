@@ -3,16 +3,22 @@
   "role": "AI-SW",
   "base": "570078dbd546cf38b35ad4e9008320ab1045a667",
   "design_sha": "08bb9e563f24b9d535ab03cfc4f81c8b68f56382",
-  "predecessor": "PR #1 merged 694ce52ce25e6220335782e3ba4680f6110941ae, functional bench acceptance with documentary exceptions",
+  "predecessor": "PR #1 merged 694ce52ce25e6220335782e3ba4680f6110941ae; SA functional bench acceptance with documentary exceptions",
   "gates": {
     "G0": {
       "status": "BLOCKED",
-      "reason": "GP-HW-001 signed actual map not received; no guessed GPIO"
+      "handoff": "evidence/GP-HW-001_DRAFT.md",
+      "reason": "AI-HW draft v0.1 unsigned, all GPIO/voltage/pull/sign rows TBD; no input activation"
     },
     "G1": {
       "status": "IN_PROGRESS",
-      "portable": "IMPLEMENTED",
-      "native": "NOT_RUN",
+      "portable": "PASS_GCC14_2_SANITIZERS",
+      "portable_source_sha": "d86c2a02792fecaa45440ca22392121641a69ae8",
+      "source_blob_identity": "5/5",
+      "host_log": "evidence/host-gcc.log",
+      "platformio_native": "NOT_RUN",
+      "radio_and_role_runtime": "IMPLEMENTED_MAP_INDEPENDENT_UNCOMPILED",
+      "board_input": "BLOCKED_G0",
       "targets": "BLOCKED_G0"
     },
     "G2": {
@@ -25,5 +31,10 @@
     }
   },
   "task001_changes": 0,
-  "task001_reruns": 0
+  "task001_reruns": 0,
+  "notes": [
+    "No peer/key changes; use existing private local_config.h.",
+    "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
+    "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
+  ]
 }
