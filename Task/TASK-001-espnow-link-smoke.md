@@ -1,7 +1,7 @@
 # TASK-001 — ESP-NOW Bidirectional Communication Smoke Test
 
 **Version:** 1.0 | **Issued:** 2026-11-24 | **Owner:** AI-SW | **SA:** design/review owner | **Priority:** P0  
-**Status:** SA_CONDITIONAL_APPROVAL / S05.4-R2_OWNER_GO_PENDING / TX_RUNTIME_BLOCKED  
+**Status:** SA_SCOPED_APPROVED / S05.4-R2_OWNER_GO / PREFLIGHT_REQUIRED / TX_RUNTIME_BLOCKED  
 **Base branch:** main (fetch latest containing this task)  
 **Feature branch:** feature/task-001-sw-espnow-link-smoke  
 **Approved design SHA:** 5f133d4e63fd2aa14085600e6742a847f151ea4e  
@@ -114,3 +114,7 @@ Normative scoped SA disposition and exact four-image SHA256 manifest: [PR #1 SA 
 Before write: rehash all four, verify same pinned TX build/package provenance, decode actual partitions.bin with matching SDK, check app0 location/capacity, OTA data size/offset, chip images/headers, no overlap/out-of-range and erase-sector map against old/new layout. Supporting hashes newly recorded (not historical S04 verification). Expected half-open sector ranges 0x1000–0x6000, 0x8000–0x9000, 0xE000–0x10000, 0x10000–0xCB000; no extra erase. Verify USB only, no actuator, actual device/port and 3.3V strap. No rebuild, reprovision, RX writes, full erase, force, eFuse changes, separate NVS erase, auto retry or unapproved rollback. Unwritten factory data can be incompatible; stop on NVS/boot/init error rather than silently erase. Capture full write verification and exit status; account for boot header overrides. Manual normal boot; require ROLE=TX LINK_TEST_V1 ready=1, exact build SHA, SDK v4.4.7 (dirty suffix accepted), actual channel 6/channel_ok=1, encrypted=1 and RADIO_READY.
 
 AI-HW executes with owner after GO; AI-SW records sanitized S05 evidence and corrects README first-deployment vs app-only update procedure. Preserve R1 failures; RF1/RF2 retained if unchanged artifacts, RF3–RF6 NOT_RUN until both runtime-ready. Stop and return to SA on any mismatch/error. PR stays draft, Task stays open; no merge, no further task. No code modification approved by this CR.
+
+## 11. Owner GO — HW-CR-001 / S05.4-R2 (2026-12-01)
+
+Owner explicitly approved the SA proposal ("duyệt"). [Owner GO recorded on PR #1](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7312041921). The owner-write-authorization gate in Section 10 is CLOSED; all other technical preflight, exact manifest, execution and STOP conditions remain unchanged. Owner authorizes one TX four-image deployment, replacing bootloader, partition table, OTA selection and application within the approved erase-sector scope, accepting corresponding factory-data-loss risk. No separate NVS erase, force, eFuse change, full erase, restore, retry, RX write, rebuild or reprovision authorized. AI-HW proceeds only once local preflight passes, retains R1/R2 evidence and stops on discrepancy. RF3–RF6 may proceed after TX runtime acceptance and RX readiness; AI-SW owns Git evidence and PR. No additional consent for this exact write is needed. No physical flash or runtime PASS inferred from approval; PR and task remain open.
