@@ -1,0 +1,48 @@
+[RX_CMD] info
+[TX_CMD] info
+[RX] RADIO_READY actual_channel=6 encrypted=1 peer_configured=1 sdk=v4.4.7-dirty build=1076bfbc9fb20f05560339d9010205ac4b130207
+[RX] ROLE=RX LINK_TEST_V1 ready=1; start XXXXXXXX s|b|p|n; end; dump
+[RX] ROLE=RX LINK_TEST_V1 build=1076bfbc9fb20f05560339d9010205ac4b130207 sdk=v4.4.7-dirty channel_ok=1 encrypted=1
+[TX] ROLE=TX LINK_TEST_V1 build=1076bfbc9fb20f05560339d9010205ac4b130207 sdk=v4.4.7-dirty channel_ok=1 encrypted=1
+TX_READINESS: PASS
+RX_READINESS: PASS
+RF3_RUN_ID: F7506A11
+[RX_CMD] start F7506A11 s
+[RX] RX_WAITING run=f7506a11 mode=s ms=32698
+[TX_CMD] start F7506A11 s
+[TX] TX_START run=f7506a11 mode=s start_ms=234712 slots=10
+[RX] RX_LINK_OK ms=34707 seq=1
+[RX] RX_LINK_LOST ms=35609 last_valid_ms=35159 delay_ms=450 last_seq=10
+[TX] TX_DONE ms=235712
+[TX] TX_SUMMARY run=f7506a11 mode=s scheduled=10 skipped=0 attempted=10 send_error=0 mac_success=10 mac_failure=0 ack_unique=10 rejected=0 late=0 outside=0 unexpected=0 queue_drop=0 pending=0 rtt_n=10 min=3 p50=4 p95=7 max=7
+[RX_CMD] end
+[RX] RX_END ms=37706
+[RX] RX_SUMMARY run=f7506a11 mode=s unique=10 rejected=0 losses=1 max_gap_ms=53 last_seq=10 last_valid_ms=35159 ack_attempt=10 ack_error=0 ack_skip=0 mac_success=10 mac_failure=0 queue_drop=0 trace_overflow=0 unexpected=0 outside=0 pending=0
+[TX_CMD] dump
+[RX_CMD] dump
+[TX] TX_SLOT seq=1 outcome=S sent_ms=234712 matched=1 ack_ms=234717 rtt_ms=5
+[RX] RX_DATA seq=1 ms=34707
+[RX] RX_DATA seq=2 ms=34756
+[RX] RX_DATA seq=3 ms=34805
+[RX] RX_DATA seq=4 ms=34856
+[RX] RX_DATA seq=5 ms=34906
+[RX] RX_DATA seq=6 ms=34958
+[RX] RX_DATA seq=7 ms=35007
+[RX] RX_DATA seq=8 ms=35058
+[RX] RX_DATA seq=9 ms=35106
+[RX] RX_DATA seq=10 ms=35159
+[RX] RX_SUMMARY run=f7506a11 mode=s unique=10 rejected=0 losses=1 max_gap_ms=53 last_seq=10 last_valid_ms=35159 ack_attempt=10 ack_error=0 ack_skip=0 mac_success=10 mac_failure=0 queue_drop=0 trace_overflow=0 unexpected=0 outside=0 pending=0
+[TX] TX_SLOT seq=2 outcome=S sent_ms=234762 matched=1 ack_ms=234766 rtt_ms=4
+[TX] TX_SLOT seq=3 outcome=S sent_ms=234812 matched=1 ack_ms=234815 rtt_ms=3
+[TX] TX_SLOT seq=4 outcome=S sent_ms=234862 matched=1 ack_ms=234865 rtt_ms=3
+[TX] TX_SLOT seq=5 outcome=S sent_ms=234912 matched=1 ack_ms=234915 rtt_ms=3
+[TX] TX_SLOT seq=6 outcome=S sent_ms=234962 matched=1 ack_ms=234968 rtt_ms=6
+[TX] TX_SLOT seq=7 outcome=S sent_ms=235012 matched=1 ack_ms=235018 rtt_ms=6
+[TX] TX_SLOT seq=8 outcome=S sent_ms=235062 matched=1 ack_ms=235067 rtt_ms=5
+[TX] TX_SLOT seq=9 outcome=S sent_ms=235112 matched=1 ack_ms=235116 rtt_ms=4
+[TX] TX_SLOT seq=10 outcome=S sent_ms=235162 matched=1 ack_ms=235169 rtt_ms=7
+[TX] TX_SUMMARY run=f7506a11 mode=s scheduled=10 skipped=0 attempted=10 send_error=0 mac_success=10 mac_failure=0 ack_unique=10 rejected=0 late=0 outside=0 unexpected=0 queue_drop=0 pending=0 rtt_n=10 min=3 p50=4 p95=7 max=7
+RF3_CAPTURE: COMPLETE
+RF3_ACCEPTANCE: PENDING_TRACE_REVIEW
+FLASH_WRITE: NOT_RUN
+SOURCE_CHANGES: NONE
