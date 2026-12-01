@@ -5,6 +5,11 @@ Set-Location (Join-Path $PSScriptRoot '..')
 $env:PLATFORMIO_CORE_DIR = 'D:\PlatformIO'
 $env:TEMP = 'D:\PlatformIO\Temp'
 $env:TMP = 'D:\PlatformIO\Temp'
+# Click dependency tree uses Unicode; avoid cp1252 output failure through Tee-Object.
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
 $env:Path = "D:\msys64\ucrt64\bin;$env:Path"
 if (!(Test-Path $env:PLATFORMIO_CORE_DIR -PathType Container)) { throw "Existing PlatformIO installation missing; do not reinstall." }
 New-Item -ItemType Directory -Force $env:TEMP | Out-Null

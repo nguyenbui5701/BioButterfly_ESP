@@ -71,18 +71,18 @@
       "admission": "evidence/g0_admission.json",
       "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7317129436",
       "report_hash_verification": "Local SHA256 and Git blob match",
-      "local_conditions": "Pending current Owner confirmation before local execution"
+      "local_conditions": "Owner summary reports OWNER_LOCAL_BENCH_CONFIRMED=YES and PRIVATE_CONFIG_MATCH=YES; physical conditions not independently inspected"
     },
     "G1": {
-      "status": "NATIVE_DUAL_BUILD_GO_LOCAL_EXECUTION_PENDING",
+      "status": "OWNER_BUILD_EXIT_ZERO_EVIDENCE_COLLECTION_STOP",
       "portable": "PASS_GCC14_2_SANITIZERS",
       "portable_source_sha": "d86c2a02792fecaa45440ca22392121641a69ae8",
       "source_blob_identity": "5/5",
       "host_log": "evidence/host-gcc.log",
-      "platformio_native": "NOT_RUN_OWNER_TOOLCHAIN_REQUIRED",
-      "radio_and_role_runtime": "IMPLEMENTED_MAP_INDEPENDENT_UNCOMPILED",
+      "platformio_native": "OWNER_REPORTED_EXIT_0_FULL_LOG_PENDING",
+      "radio_and_role_runtime": "COMPILED_OWNER_REPORTED_NOT_DEPLOYED",
       "board_input": "IMPLEMENTED_R1_ADMITTED",
-      "targets": "NOT_RUN_OWNER_TOOLCHAIN_REQUIRED",
+      "targets": "BOTH_OWNER_REPORTED_EXIT_0_ARTIFACT_HASHES_RECORDED",
       "board_mock": {
         "status": "PASS",
         "log": "evidence/host-board-mock.log",
@@ -91,13 +91,41 @@
         "source_blob_identity": "8/8 verified in commit tree"
       },
       "runner": "test/g1_build.ps1",
-      "execution_blocker": "AI container python -m platformio --version: No module named platformio; Owner private config and Windows pinned toolchain not accessible. No synthetic config, no installs or substitute target build."
+      "execution_blocker": "AI container python -m platformio --version: No module named platformio; Owner private config and Windows pinned toolchain not accessible. No synthetic config, no installs or substitute target build.",
+      "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+      "artifacts": {
+        "tx": {
+          "bytes": 777856,
+          "sha256": "0B8CF4E177A4B5CBA274F573BCC85FE5B7A87BE27EDB632E87979D6B08C1FFFD",
+          "partition_bytes": 3072,
+          "partition_sha256": "148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1",
+          "bootloader_bytes": 17536,
+          "bootloader_sha256": "3D234A7471F67B013686DABD4DEE7C1FA915C9928463616A94BC9297ACF1ABF8",
+          "candidate_sector_range": "[0x10000,0xCE000)"
+        },
+        "rx": {
+          "bytes": 750336,
+          "sha256": "9CA1F1B0ED8EF7588C90EC39AF612AAAC3434E5E8F90ADFDDDF2FDE7D21A9CF8",
+          "partition_bytes": 3072,
+          "partition_sha256": "148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1",
+          "bootloader_bytes": 12464,
+          "bootloader_sha256": "551199F81B3CC7D8DEE7F7EC71679C499780A94AED306C39FDA6351587918F01",
+          "candidate_sector_range": "[0x10000,0xC8000)"
+        }
+      },
+      "collection_stop": {
+        "step": "packages_native",
+        "exit": 1,
+        "reason": "Python Click output tree UnicodeEncodeError in cp1252 under piped PowerShell output",
+        "original_stop": "Preserve original local summary.txt and packages_native.log; do not replace or rerun builds",
+        "recovery": "UTF-8 environment for package listing only; collect existing logs and partition comparisons"
+      }
     },
     "G2": {
-      "status": "DRAFT_PENDING_G1_AND_INSTALLED_LAYOUT",
+      "status": "PENDING_PACKAGE_LOGS_AND_INSTALLED_LAYOUT",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "PENDING_FINAL_BUILDS_AND_LAYOUT_CHECK"
+      "manifest": "Owner hashes recorded; candidate erase ranges calculated, not authorized; actual installed partition/OTA/boot compatibility pending"
     },
     "G3": {
       "status": "NOT_RUN"
