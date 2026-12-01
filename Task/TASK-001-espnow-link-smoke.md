@@ -1,7 +1,7 @@
 # TASK-001 — ESP-NOW Bidirectional Communication Smoke Test
 
 **Version:** 1.0 | **Issued:** 2026-11-24 | **Owner:** AI-SW | **SA:** design/review owner | **Priority:** P0  
-**Status:** SA_SCOPED_APPROVED / S05.4-R2_OWNER_GO / PREFLIGHT_REQUIRED / TX_RUNTIME_BLOCKED  
+**Status:** S05.4-R2.1_PASS_WITH_ACCEPTED_EVIDENCE_EXCEPTION / R2.2_HARDWARE_PREFLIGHT_GO / TX_RUNTIME_BLOCKED  
 **Base branch:** main (fetch latest containing this task)  
 **Feature branch:** feature/task-001-sw-espnow-link-smoke  
 **Approved design SHA:** 5f133d4e63fd2aa14085600e6742a847f151ea4e  
@@ -118,3 +118,9 @@ AI-HW executes with owner after GO; AI-SW records sanitized S05 evidence and cor
 ## 11. Owner GO — HW-CR-001 / S05.4-R2 (2026-12-01)
 
 Owner explicitly approved the SA proposal ("duyệt"). [Owner GO recorded on PR #1](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7312041921). The owner-write-authorization gate in Section 10 is CLOSED; all other technical preflight, exact manifest, execution and STOP conditions remain unchanged. Owner authorizes one TX four-image deployment, replacing bootloader, partition table, OTA selection and application within the approved erase-sector scope, accepting corresponding factory-data-loss risk. No separate NVS erase, force, eFuse change, full erase, restore, retry, RX write, rebuild or reprovision authorized. AI-HW proceeds only once local preflight passes, retains R1/R2 evidence and stops on discrepancy. RF3–RF6 may proceed after TX runtime acceptance and RX readiness; AI-SW owns Git evidence and PR. No additional consent for this exact write is needed. No physical flash or runtime PASS inferred from approval; PR and task remain open.
+
+## 12. SA evidence exception — S05.4-R2.1 (2026-12-01)
+
+**R2.1_PASS_WITH_ACCEPTED_EVIDENCE_EXCEPTION / R2.2_HARDWARE_PREFLIGHT_GO.** [SA decision](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7312570797). S04 owner-console-excerpts.log and status.json at PR HEAD f06a9c855cfad1adcd4edc1ed6c932dd9cb51c07 document two independent 4MiB reads and historical hash equality, with private full digest withheld. AI-HW reports both original files remain, exact sizes 4194304 each, current SHA256 equality and binary/layout/header/sector/toolchain preflight PASS. Historical full digest unavailable; historical byte identity NOT_VERIFIED, restore NOT_RUN. SA inspected Git evidence and accepted current report as scoped risk-based alternative, without independent local file verification. This exception supersedes only Section 10's requirement to compare current digests to the unavailable historical digest. Privately retain current hash/check time as new baseline (not historical digest), preserve originals and separate private copy, retain historical evidence. Stop on mismatch, file modification or evidence of corruption/replacement. Do not disclose backup hash or bytes; no new factory read of modified TX as substitute.
+
+Proceed R2.2 under existing Owner GO. No change to manifest, sector map, hardware preflight, authorized write scope or STOP conditions. AUTHORIZED_FLASH_ATTEMPTS=1 / CONSUMED_FLASH_ATTEMPTS=0 (reported) / BACKUP_RESTORE=NOT_RUN / SOURCE_CHANGES=NONE. One authorized write only after R2.2 passes; consume attempt upon initiation of write even on failure; no retry. No rebuild, reprovision, RX write, erase-all, separate NVS erase, force, eFuse or restore. TX runtime BLOCKED; RF3–RF6 NOT_RUN. AI-SW records sanitized evidence; PR and Task remain open. No local flash or restore performed by SA.
