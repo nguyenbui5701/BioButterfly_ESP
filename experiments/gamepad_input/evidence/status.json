@@ -6,9 +6,69 @@
   "predecessor": "PR #1 merged 694ce52ce25e6220335782e3ba4680f6110941ae; SA functional bench acceptance with documentary exceptions",
   "gates": {
     "G0": {
-      "status": "BLOCKED",
-      "handoff": "evidence/GP-HW-001_DRAFT.md",
-      "reason": "AI-HW draft v0.1 unsigned, all GPIO/voltage/pull/sign rows TBD; no input activation"
+      "status": "BLOCKED_SA_DOCUMENTARY_DISPOSITION",
+      "handoff": "evidence/GP-HW-001.md",
+      "original_report_sha256": "d4ae935c54cb48c761f1e2857025b56bb9009801c87c40443d93d8e6db364259",
+      "owner_confirmation": "Both joystick integrated push switches present; documentary path accepted for preparation only",
+      "map": {
+        "axes": [
+          [
+            "LX",
+            34,
+            6
+          ],
+          [
+            "LY",
+            33,
+            5
+          ],
+          [
+            "RX",
+            32,
+            4
+          ],
+          [
+            "RY",
+            35,
+            7
+          ]
+        ],
+        "buttons": [
+          [
+            "B1",
+            13
+          ],
+          [
+            "B2",
+            12
+          ],
+          [
+            "B3",
+            15
+          ],
+          [
+            "B4",
+            2
+          ],
+          [
+            "LSW",
+            25
+          ],
+          [
+            "RSW",
+            26
+          ]
+        ],
+        "active_low": true,
+        "external_pullup": "REFERENCE_ONLY"
+      },
+      "missing": [
+        "VOM continuity/voltage",
+        "exact revision marking",
+        "resistance",
+        "physical direction/centering and electrical switch function"
+      ],
+      "admission": "NOT_ISSUED"
     },
     "G1": {
       "status": "IN_PROGRESS",
@@ -18,13 +78,14 @@
       "host_log": "evidence/host-gcc.log",
       "platformio_native": "NOT_RUN",
       "radio_and_role_runtime": "IMPLEMENTED_MAP_INDEPENDENT_UNCOMPILED",
-      "board_input": "BLOCKED_G0",
+      "board_input": "IMPLEMENTED_CANDIDATE_HELD",
       "targets": "BLOCKED_G0"
     },
     "G2": {
-      "status": "BLOCKED",
+      "status": "DOSSIER_PREPARED_NOT_ADMISSIBLE",
       "authorization": "NOT_ISSUED",
-      "writes": 0
+      "writes": 0,
+      "manifest": "PENDING_FINAL_BUILDS_AND_LAYOUT_CHECK"
     },
     "G3": {
       "status": "NOT_RUN"
