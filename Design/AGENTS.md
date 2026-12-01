@@ -86,4 +86,4 @@ AI-SW and SA must read the [approved immutable plan](https://github.com/nguyenbu
 
 ## 6. Current reality
 
-Full product Design is **DESIGN_DRAFT**. TASK-001 is **SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / LINK_TEST_PASS (functional bench only)**; Owner merge pending. Next TASK-002 needs scoped design approval and assignment. No actuator or flight authorization. Specialist roles are not independently running agents.
+Full product Design is **DESIGN_DRAFT**. TASK-001 is **SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / LINK_TEST_PASS (functional bench only)**; Owner merge verified at 694ce52ce25e6220335782e3ba4680f6110941ae. Next TASK-002 [pre-task design](21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md) awaits scoped Owner approval and assignment. No actuator or flight authorization. Specialist roles are not independently running agents.
