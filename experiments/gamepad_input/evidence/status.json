@@ -74,7 +74,7 @@
       "local_conditions": "Owner summary reports OWNER_LOCAL_BENCH_CONFIRMED=YES and PRIVATE_CONFIG_MATCH=YES; physical conditions not independently inspected"
     },
     "G1": {
-      "status": "OWNER_BUILD_EXIT_ZERO_EVIDENCE_COLLECTION_STOP",
+      "status": "OWNER_BUILD_PASS_PACKAGE_RECOVERY_PASS_FULL_LOGS_PENDING",
       "portable": "PASS_GCC14_2_SANITIZERS",
       "portable_source_sha": "d86c2a02792fecaa45440ca22392121641a69ae8",
       "source_blob_identity": "5/5",
@@ -118,14 +118,59 @@
         "exit": 1,
         "reason": "Python Click output tree UnicodeEncodeError in cp1252 under piped PowerShell output",
         "original_stop": "Preserve original local summary.txt and packages_native.log; do not replace or rerun builds",
-        "recovery": "UTF-8 environment for package listing only; collect existing logs and partition comparisons"
+        "recovery": "PASS package listing 3/3 exit0; original STOP preserved"
+      },
+      "package_recovery": {
+        "status": "PASS",
+        "exit": {
+          "native": 0,
+          "gp_tx": 0,
+          "gp_rx": 0
+        },
+        "toolchain": {
+          "native": "1.2.1",
+          "unity": "2.6.0",
+          "espressif32": "6.9.0",
+          "arduino": "3.20017.0",
+          "esptool": "1.40501.0",
+          "xtensa": "8.4.0+2021r2-patch5",
+          "riscv": "8.4.0+2021r2-patch5",
+          "scons": "4.40801.0"
+        },
+        "log": "evidence/G1_recovery_20261201_232520_160.sanitized.log",
+        "original_sha256": "ef6d0d41997c6ad3aabd7c3365c42325af54beffa5c87ba71978e55320915154",
+        "original_bytes": 15206,
+        "transformation": "UTF-16LE BOM to UTF-8 LF, local repository path redacted, terminal newline normalized",
+        "provenance": "Owner uploaded original read and hashed locally; published text from file reader"
+      },
+      "generated_layout": {
+        "status": "MATCH_4_OF_4_SUPPORT_IMAGE_PAIRS",
+        "old_firmware_hashes_match_task001": true,
+        "new_app_hashes_match_previous": true,
+        "partition_tables": "4/4 emitted identical entries; decoder exit code not captured; NativeCommandError from stderr progress, not observed fatal traceback",
+        "app0": {
+          "offset": "0x10000",
+          "capacity_bytes": 1310720
+        },
+        "app1": {
+          "offset": "0x150000",
+          "capacity_bytes": 1310720
+        },
+        "ota_data": {
+          "offset": "0xE000",
+          "bytes": 8192
+        },
+        "tx_capacity_remaining_bytes": 532864,
+        "rx_capacity_remaining_bytes": 560384,
+        "installed": "NOT_PROVEN",
+        "old_new_bootloader_partition_hashes_equal": true
       }
     },
     "G2": {
-      "status": "PENDING_PACKAGE_LOGS_AND_INSTALLED_LAYOUT",
+      "status": "PENDING_INSTALLED_LAYOUT_OTA_AND_FULL_G1_LOGS",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "Owner hashes recorded; candidate erase ranges calculated, not authorized; actual installed partition/OTA/boot compatibility pending"
+      "manifest": "Exact owner build SHA and new images pinned, generated support files equal old, fit in generated app0; no flash authorization. Need minimal actual boot/partition/OTA evidence."
     },
     "G3": {
       "status": "NOT_RUN"
