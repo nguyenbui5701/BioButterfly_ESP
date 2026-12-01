@@ -1,0 +1,80 @@
+{
+  "mode": "b",
+  "run": "5CE5B526",
+  "tx_summary": {
+    "run": "5ce5b526",
+    "mode": "b",
+    "scheduled": "1200",
+    "skipped": "0",
+    "attempted": "1200",
+    "send_error": "0",
+    "mac_success": "1200",
+    "mac_failure": "0",
+    "ack_unique": "1200",
+    "rejected": "0",
+    "late": "0",
+    "outside": "0",
+    "unexpected": "0",
+    "queue_drop": "0",
+    "pending": "0",
+    "rtt_n": "1200",
+    "min": "3",
+    "p50": "5",
+    "p95": "9",
+    "max": "40"
+  },
+  "rx_summary": {
+    "run": "5ce5b526",
+    "mode": "b",
+    "unique": "1200",
+    "rejected": "0",
+    "losses": "1",
+    "max_gap_ms": "77",
+    "last_seq": "1200",
+    "last_valid_ms": "63118",
+    "ack_attempt": "1200",
+    "ack_error": "0",
+    "ack_skip": "0",
+    "mac_success": "1200",
+    "mac_failure": "0",
+    "queue_drop": "0",
+    "trace_overflow": "0",
+    "unexpected": "0",
+    "outside": "0",
+    "pending": "0"
+  },
+  "loss_pct": 0.0,
+  "in_run_losses": [],
+  "terminal_losses": [
+    {
+      "ms": "63568",
+      "last_valid_ms": "63118",
+      "delay_ms": "450",
+      "last_seq": "1200"
+    }
+  ],
+  "rx_recoveries": [
+    {
+      "ms": "3170",
+      "seq": "1"
+    }
+  ],
+  "negative_sent": 0,
+  "negative_rejected": 0,
+  "trace_counts": {
+    "tx": 1200,
+    "rx": 1200,
+    "rejects": 0
+  },
+  "gate": "RF4",
+  "preparation": {
+    "rx_cdc_disconnect": true,
+    "rx_cdc_reopens": 1,
+    "tx_boot_banner": true,
+    "rx_boot_banner": true,
+    "fresh_zero_status": true,
+    "info_match": true,
+    "rx_boot_banner_status": "CAPTURED"
+  },
+  "acceptance": "PASS_HOST_CHECK"
+}

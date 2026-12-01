@@ -1,0 +1,162 @@
+{
+  "archive": "TASK001_RF4_RF6_EVIDENCE.zip",
+  "archive_sha256": "3e140968d5714406b006adfa9cf79be80765006e18a1605bf1f58ced9eba1855",
+  "archive_bytes": 54382,
+  "entries": 30,
+  "crc": "PASS",
+  "original_prefix": "RF4_RF6_20261201_211954_174100",
+  "path_normalization": "Windows path separators normalized and common prefix stripped; file content byte-preserved; existing NUL mode field preserved",
+  "privacy": "Reviewed text; no MAC, keys, local config, backups or binaries identified. No original ZIP committed.",
+  "files": {
+    "consolidated.json": {
+      "bytes": 8058,
+      "sha256": "d91a72ef96c7bf4ab48132a20cb4dee482c0eaec4ef3506efc5a4ee6d081807c",
+      "git_blob_sha": "316e7d8dfa98f67b7df2c0f37f787adba7bbfab9"
+    },
+    "RF4/preparation.json": {
+      "bytes": 204,
+      "sha256": "57c578a4a695ac7851ed1012090f8744a00b76625cb6343033250c8d52fbd4b7",
+      "git_blob_sha": "ca4a7e052eb769196c51ec4e804fd68bcc132acc"
+    },
+    "RF4/RX_DATA.csv": {
+      "bytes": 13164,
+      "sha256": "55b9cf8f6585af9f1094286776a32e9a460739d1066a4351a680967b87085a36",
+      "git_blob_sha": "ecc5bcf8addbf51eb3a394853d6fd8b9b4960542"
+    },
+    "RF4/RX_raw.log": {
+      "bytes": 31120,
+      "sha256": "1e36a213210f7b9f57c03b85588e5cb51c4642969926d51b12c3d674c4efe1a2",
+      "git_blob_sha": "ed604cd22719e3182761e8a3fa045957328af333"
+    },
+    "RF4/session.log": {
+      "bytes": 3308,
+      "sha256": "25582b5c53dcf6eaea335692dc47959215ec3578c4430bb7b83bcb5fdf75ad38",
+      "git_blob_sha": "74eec172a5cca7b8cf64de501ff97725c69fc49d"
+    },
+    "RF4/summary.json": {
+      "bytes": 1660,
+      "sha256": "898588cccf94e12bf9dc0e92d8b51f309f10eacf9e95f315318c84912f3e8617",
+      "git_blob_sha": "220854e5d69b79b4d051102f91f9f5233ab2a402"
+    },
+    "RF4/TX_raw.log": {
+      "bytes": 87901,
+      "sha256": "582cb3ddf6e84fcb7300606645088c1b370fc547c3e1b0d779751488963923f0",
+      "git_blob_sha": "ae75d0d1f8ecba140e3b2bb4621932749c7901c7"
+    },
+    "RF4/TX_SLOT.csv": {
+      "bytes": 27788,
+      "sha256": "c9e5e8a25d061a8abf59e7d68a0b33ff1d4034b8eb41ea2f20c8ef23b2588893",
+      "git_blob_sha": "82c6b3658e1354c2387b6e60eb0176484188c1ab"
+    },
+    "RF5/preparation.json": {
+      "bytes": 204,
+      "sha256": "57c578a4a695ac7851ed1012090f8744a00b76625cb6343033250c8d52fbd4b7",
+      "git_blob_sha": "ca4a7e052eb769196c51ec4e804fd68bcc132acc"
+    },
+    "RF5/RX_DATA.csv": {
+      "bytes": 799,
+      "sha256": "52a7d1d5a9dd40d66a11aba27d1a4bdf685a28c13b13270d624e07082dceabec",
+      "git_blob_sha": "65d8db37a8e385ad789b125b6da1df504828627d"
+    },
+    "RF5/RX_raw.log": {
+      "bytes": 3344,
+      "sha256": "ecd8b4c1daf7129d72366a706232e49de7139ff0983847bfc4d10d04c5a3b3e4",
+      "git_blob_sha": "c6789ac9375288ec1be9ca69fef521e49224b4f8"
+    },
+    "RF5/session.log": {
+      "bytes": 3599,
+      "sha256": "4cd36a8fbda7b5d5a767eea811cb4a8ca911d457aec8f90abaa8e56d41067cad",
+      "git_blob_sha": "a91a2b7b7f5ab81387da4c43297422afc11c4dfa"
+    },
+    "RF5/summary.json": {
+      "bytes": 2188,
+      "sha256": "f7d184b01a4eac7014c40b76df61e8e8d5b875c52da25839519e007fe0478a6c",
+      "git_blob_sha": "87bba216e67c250c5937c05d438ed3b834826d31"
+    },
+    "RF5/TX_raw.log": {
+      "bytes": 16571,
+      "sha256": "5d780b47029883d25dbc56a28a9d42c81af00efcd8a751989b0830724d285fca",
+      "git_blob_sha": "29fb0b799e15be3bcc0f6ec831ca32fffbfd0be0"
+    },
+    "RF5/TX_SLOT.csv": {
+      "bytes": 4002,
+      "sha256": "3c207205e54080ff1bc82147f4fb4f61e812d01665966bf3216d71ce1fa3508f",
+      "git_blob_sha": "e5aac19fff95540e1dee221721432f238a4d351d"
+    },
+    "RF5_REBOOT/preparation.json": {
+      "bytes": 204,
+      "sha256": "57c578a4a695ac7851ed1012090f8744a00b76625cb6343033250c8d52fbd4b7",
+      "git_blob_sha": "ca4a7e052eb769196c51ec4e804fd68bcc132acc"
+    },
+    "RF5_REBOOT/RX_DATA.csv": {
+      "bytes": 89,
+      "sha256": "9b397c78c1706f7d934e2b174f2db2e7f68c8afbcb77d82401a722df8f5cd513",
+      "git_blob_sha": "084f1f9793ed0ff1c013d0dd8a876216e88c625d"
+    },
+    "RF5_REBOOT/RX_raw.log": {
+      "bytes": 1362,
+      "sha256": "ed601f96a11e7ec74263d4f0436f6647ce43fd0d2337f8259dda4671664f78c7",
+      "git_blob_sha": "6ada72e37e3302da03bdce2a2c921f3d552b38f0"
+    },
+    "RF5_REBOOT/session.log": {
+      "bytes": 3270,
+      "sha256": "0836957d4aa00a179ae0084118f9c46a0d475bac4ffadee6e5057643f1deef71",
+      "git_blob_sha": "3296c7df54ff15d5cc6c60d7e743521e80df8810"
+    },
+    "RF5_REBOOT/summary.json": {
+      "bytes": 1641,
+      "sha256": "bcf0b5abd1e9c1ec0c355235ebcd9c6d42d4186fd9ff6df31816529db33ff29c",
+      "git_blob_sha": "75beb065b7bb0235493d2ed5bef2181607a7641d"
+    },
+    "RF5_REBOOT/TX_raw.log": {
+      "bytes": 2019,
+      "sha256": "447e69b778902b2a657a6ccffb750c5fb1eefa0cdae79394e28c1d3683c551d7",
+      "git_blob_sha": "e6590cbaf9c3c2c1a2c562740f790a3335d4cc97"
+    },
+    "RF5_REBOOT/TX_SLOT.csv": {
+      "bytes": 238,
+      "sha256": "04ed4e7e9702b786ab9e28203efa9fe76eef14ed4ebc3142fe38ee3edf6dfa5b",
+      "git_blob_sha": "64074a0a570096f71ce539ea810274d5490ccb43"
+    },
+    "RF6/preparation.json": {
+      "bytes": 204,
+      "sha256": "57c578a4a695ac7851ed1012090f8744a00b76625cb6343033250c8d52fbd4b7",
+      "git_blob_sha": "ca4a7e052eb769196c51ec4e804fd68bcc132acc"
+    },
+    "RF6/RX_DATA.csv": {
+      "bytes": 359,
+      "sha256": "54a817b42b5a8d556d8039b9d002c5ab0e60119fe7aea40335dd0df8d6bf5663",
+      "git_blob_sha": "8abff42a3fd4362ec03c60b703aaee5e4451158a"
+    },
+    "RF6/RX_raw.log": {
+      "bytes": 4799,
+      "sha256": "1d1b11d4d3170dd99b24a4c2e3a0fe018318395c6b284339a24861a70287a710",
+      "git_blob_sha": "0303bb894b3f85cf8804269390381bedb8a8a746"
+    },
+    "RF6/RX_REJECT.csv": {
+      "bytes": 829,
+      "sha256": "f0970ffdc378a1abe1979497bdea8912b0e4db92703bf10e6f676795656300eb",
+      "git_blob_sha": "e440c74783d4a3aadab304b73bd8eaf9573c8e95"
+    },
+    "RF6/session.log": {
+      "bytes": 3373,
+      "sha256": "3f60717d66445d2e0185d257420a6565c10e84bfba53146ec3c7e82323faa185",
+      "git_blob_sha": "87d3063b06ed751d30de831e33614bfb1ef6bd36"
+    },
+    "RF6/summary.json": {
+      "bytes": 1830,
+      "sha256": "4ffbf79b976ff0cd1fac4756894bf9ac26dd0f3db2060f585448d52c63ce4ddd",
+      "git_blob_sha": "a393351d80be7c282771f28f58a1740b012b5b8e"
+    },
+    "RF6/TX_raw.log": {
+      "bytes": 7434,
+      "sha256": "f125647fcb9da80735e390cc749611865372c838499666f27e809a6a6985b185",
+      "git_blob_sha": "3210bda3d6ca050dc4b299ba6eea38c9901ac8b8"
+    },
+    "RF6/TX_SLOT.csv": {
+      "bytes": 1732,
+      "sha256": "ebfa4913eea101a643868bd82edf73854d129a8dd2382c482f56c46d2794f259",
+      "git_blob_sha": "9fd22459f4a726d7299e71fc042ca227528589f0"
+    }
+  }
+}

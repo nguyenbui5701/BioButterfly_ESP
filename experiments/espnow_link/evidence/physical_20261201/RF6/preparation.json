@@ -1,0 +1,9 @@
+{
+  "rx_cdc_disconnect": true,
+  "rx_cdc_reopens": 1,
+  "tx_boot_banner": true,
+  "rx_boot_banner": true,
+  "fresh_zero_status": true,
+  "info_match": true,
+  "rx_boot_banner_status": "CAPTURED"
+}
