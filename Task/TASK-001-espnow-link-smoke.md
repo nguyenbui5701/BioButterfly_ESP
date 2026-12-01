@@ -1,7 +1,7 @@
 # TASK-001 — ESP-NOW Bidirectional Communication Smoke Test
 
 **Version:** 1.0 | **Issued:** 2026-11-24 | **Owner:** AI-SW | **SA:** design/review owner | **Priority:** P0  
-**Status:** SA_BLOCKED / S04_OWNER_BUILD_PASS / S05_REQUIRED  
+**Status:** SA_CONDITIONAL_APPROVAL / S05.4-R2_OWNER_GO_PENDING / TX_RUNTIME_BLOCKED  
 **Base branch:** main (fetch latest containing this task)  
 **Feature branch:** feature/task-001-sw-espnow-link-smoke  
 **Approved design SHA:** 5f133d4e63fd2aa14085600e6742a847f151ea4e  
@@ -97,3 +97,20 @@ Reviewed PR head f06a9c855cfad1adcd4edc1ed6c932dd9cb51c07, build source 1076bfbc
 - SA-002: AI-SW retains implementation, instructions and evidence/PR ownership; owner runs physical RF3–RF6, AI-HW supports setup/troubleshooting. Resume the exact checkpoint at the reviewed head, preserve existing artifacts, collect separate raw TX/RX logs and computed summaries, reconcile skipped/attempted/ACKs, RTT p95, loss detection and invalid frame rejection. Distinguish terminal cessation from in-run LINK_LOST. Retest only affected gate if needed. No LINK_TEST_PASS until all gates supported.
 - SA-003: AI-SW updates PR description and evidence/status.json to match latest results and exact tested source SHA, commits sanitized evidence, requests SA re-review. No merge or cleanup before SA review.
 - AI-HW may study existing PCB documentation in read-only mode independently, but no new Task, PCB assembly/power, joystick mapping, servo or battery integration authorized by this handoff.
+
+## 10. HW-CR-001-TX-FULL-FLASH — S05.4-R2 (2026-12-01)
+
+Normative scoped SA disposition and exact four-image SHA256 manifest: [PR #1 SA comment](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7311996496). Build SHA 1076bfbc9fb20f05560339d9010205ac4b130207; PR HEAD f06a9c855cfad1adcd4edc1ed6c932dd9cb51c07. RF0 preflash/RX upload/RX runtime/TX app write PASS per submitted AI-HW CR (raw evidence not yet in Git); TX runtime BLOCKED. Factory boot at 0x100000 versus app-only write at 0x10000 is consistent with reported mismatch. Historical S04 evidence remains intact. No independent hardware run or binary verification by SA.
+
+**SA_CONDITIONAL_APPROVAL; Owner explicit GO required before any new write.** Scope: one TX four-image write with existing binaries and unchanged private config, esptool 4.5.1, verified COM5, 57600, DIO/40MHz/4MB, manual download and normal boot. Owner must accept replacement of bootloader/partition map/OTA selection, sector erasures and factory data loss risk. Original backups remain private and immutable; verify both against recorded hash. Restore NOT_RUN and requires separate authorization.
+
+| Offset | File | Bytes | SHA256 |
+| --- | --- | ---: | --- |
+| 0x1000 | bootloader.bin | 17536 | 3D234A7471F67B013686DABD4DEE7C1FA915C9928463616A94BC9297ACF1ABF8 |
+| 0x8000 | partitions.bin | 3072 | 148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1 |
+| 0xE000 | boot_app0.bin | 8192 | F94C5D786A7A8FAB06AC5D10E33BF37711A6697636DC037559EA19CC410A17F0 |
+| 0x10000 | firmware.bin | 762016 | 5A0C5149B85D60A18CAAEFFECB74F51A2E9D4ACC0E9CBDAFA05386E4D12B78EB |
+
+Before write: rehash all four, verify same pinned TX build/package provenance, decode actual partitions.bin with matching SDK, check app0 location/capacity, OTA data size/offset, chip images/headers, no overlap/out-of-range and erase-sector map against old/new layout. Supporting hashes newly recorded (not historical S04 verification). Expected half-open sector ranges 0x1000–0x6000, 0x8000–0x9000, 0xE000–0x10000, 0x10000–0xCB000; no extra erase. Verify USB only, no actuator, actual device/port and 3.3V strap. No rebuild, reprovision, RX writes, full erase, force, eFuse changes, separate NVS erase, auto retry or unapproved rollback. Unwritten factory data can be incompatible; stop on NVS/boot/init error rather than silently erase. Capture full write verification and exit status; account for boot header overrides. Manual normal boot; require ROLE=TX LINK_TEST_V1 ready=1, exact build SHA, SDK v4.4.7 (dirty suffix accepted), actual channel 6/channel_ok=1, encrypted=1 and RADIO_READY.
+
+AI-HW executes with owner after GO; AI-SW records sanitized S05 evidence and corrects README first-deployment vs app-only update procedure. Preserve R1 failures; RF1/RF2 retained if unchanged artifacts, RF3–RF6 NOT_RUN until both runtime-ready. Stop and return to SA on any mismatch/error. PR stays draft, Task stays open; no merge, no further task. No code modification approved by this CR.
