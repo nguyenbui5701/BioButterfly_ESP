@@ -1,7 +1,7 @@
 #pragma once
 #include "gp_protocol.h"
 // Intentionally unresolved until a signed GP-HW-001 is admitted.
-// verified_map.h must define gp_board::map, axis_label[4], button_label[16].
+// verified_map.h must define gp_board::map, axis_label[4], axis_invert[4], button_label[16].
 // No placeholder GPIO or synthetic sample is permitted.
 #include "verified_map.h"
 namespace gp_board {

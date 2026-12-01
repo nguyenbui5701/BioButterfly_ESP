@@ -82,10 +82,10 @@ void loop(){
         last_buttons=now;uint16_t bits=0;button_valid=gp_board::read_pressed(bits);
         if(button_valid)for(unsigned i=0;i<gp_board::map.buttons;++i)buttons[i].sample((bits&(uint16_t(1u)<<i))!=0,now);
     }
-    if(uint32_t(now-last_sample)>=period_ms){
+    if(collect&&uint32_t(now-last_sample)>=period_ms){
         last_sample=now;raw_valid=gp_board::read_raw(raw);
-        if(collect){if(!raw_valid){collect=false;calibrated=false;Serial.println("CAL_ERROR sample");}
-        else for(unsigned i=0;i<gp_board::map.axes;++i)if(!cal[i].observe(raw[i])){collect=false;calibrated=false;Serial.println("CAL_ERROR range");break;}}
+        if(!raw_valid){collect=false;calibrated=false;Serial.println("CAL_ERROR sample");}
+        else for(unsigned i=0;i<gp_board::map.axes;++i)if(!cal[i].observe(raw[i])){collect=false;calibrated=false;Serial.println("CAL_ERROR range");break;}
     }
     if(active&&uint32_t(now-last_slot)>=period_ms){
         uint32_t due=(now-last_slot)/period_ms;

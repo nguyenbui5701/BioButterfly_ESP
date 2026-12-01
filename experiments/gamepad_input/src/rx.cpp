@@ -8,7 +8,8 @@ static Receiver rx;
 static Trace trace;
 static uint32_t session=0,last_print=0,mac_started=0,ack_sent=0,ack_skipped=0,ack_error=0,mac_ok=0,mac_fail=0,old_events=0;
 static bool ready=false,used=false,active=false,mac_pending=false,fault=false;
-static void stop_fault(const char* why){fault=true;active=false;trace.enabled=false;Serial.printf("GP_STOP role=RX reason=%s\n",why);}
+static void invalidate_display(){rx.display.flags=0;rx.display.buttons=0;for(auto& v:rx.display.axes)v=0;}
+static void stop_fault(const char* why){fault=true;active=false;trace.enabled=false;invalidate_display();Serial.printf("GP_STOP role=RX reason=%s axes=0,0,0,0 buttons=0000 flags=0\n",why);}
 static const char* state_name(){return rx.state==State::ok?"OK":rx.state==State::stale?"STALE":"WAITING";}
 static void summary(){
     Serial.printf("GP_RX_SUMMARY session=%08lX accepted=%lu rejected=%lu last_seq=%lu losses=%lu ack_sent=%lu ack_skipped=%lu ack_error=%lu mac_ok=%lu mac_fail=%lu old_events=%lu drops=%lu pending=%u fault=%u trace_overflow=%lu\n",
@@ -33,7 +34,7 @@ static void command(const char* line,uint32_t now){
     if(!used&&gp_radio::parse_start(line,id)){
         session=id;used=true;active=true;rx=Receiver{};trace.capture();Serial.printf("GP_START role=RX session=%08lX ms=%lu\n",(unsigned long)session,(unsigned long)now);return;}
     if(active&&!strcmp(line,"capture")){trace.capture();Serial.printf("GP_CAPTURE role=RX last_seq=%lu\n",(unsigned long)rx.last_seq);return;}
-    if(active&&!strcmp(line,"end")){active=false;trace.enabled=false;Serial.printf("GP_END role=RX ms=%lu\n",(unsigned long)now);return;}
+    if(active&&!strcmp(line,"end")){active=false;trace.enabled=false;invalidate_display();Serial.printf("GP_END role=RX axes=0,0,0,0 buttons=0000 flags=0 ms=%lu\n",(unsigned long)now);return;}
     Serial.println("GP_COMMAND_BLOCKED");
 }
 void loop(){
@@ -49,6 +50,7 @@ void loop(){
         }else if(active){
             now=millis();
             if(uint32_t(now-e.ms)>=stale_ms){++old_events;continue;}
+            if(rx.state==State::ok&&uint32_t(e.ms-rx.last_ms)>=stale_ms)loss(now);
             const State prev=rx.state;Frame a{};
             if(rx.accept(e.bytes,e.length,e.peer,gp_radio::peer(),session,gp_board::map,e.ms,a)!=Result::ok)continue;
             if(prev!=State::ok)Serial.printf("GP_RECOVER session=%08lX seq=%lu ms=%lu\n",(unsigned long)session,(unsigned long)a.seq,(unsigned long)e.ms);
