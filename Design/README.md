@@ -63,7 +63,7 @@ Mỗi AI phải bắt đầu bằng **[Design/AGENTS.md](AGENTS.md)**, sau đó 
 - **Điều khiển M0:** gamepad ESP-NOW là kế hoạch chủ sở hữu; UI WebSocket trên điện thoại trong design cũ hiện được xem như ý tưởng cũ, KHÔNG là nguồn điều khiển chính.
 - **File nguồn gốc** (STL/Gerber) chỉ được đính kèm ở cuộc trò chuyện, **chưa có trong repository**; các AI cần xin lại file/hashes, không đoán đường dẫn.
 
-**Tình trạng:** RULES_UPDATED / TASK_001_SCOPED_DESIGN_APPROVED / IMPLEMENTATION_PENDING.
+**Tình trạng:** TASK_001_FUNCTIONAL_LINK_TEST_PASS / SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / OWNER_MERGE_PENDING.
 
 ## Lưu ý quan trọng về ảnh tùy chỉnh horn mới
 
@@ -82,4 +82,4 @@ Google Drive tham khảo **đã truy cập và kiểm tra được** các nhóm 
 
 ## Current gate
 
-**FULL_DESIGN_DRAFT / TASK_001_SCOPED_DESIGN_APPROVED.** Owner duyệt riêng plan thử truyền nhận ESP-NOW hai chiều. Baseline cố định: [5f133d4e63fd2aa14085600e6742a847f151ea4e](https://github.com/nguyenbui5701/BioButterfly_ESP/commit/5f133d4e63fd2aa14085600e6742a847f151ea4e). File giao việc: [Task/TASK-001-espnow-link-smoke.md](../Task/TASK-001-espnow-link-smoke.md). Chưa có kết quả test hoặc PR; chưa sửa STL/Gerber/firmware. Xem phê duyệt và các giới hạn tại [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md).
+**FULL_DESIGN_DRAFT / TASK_001_FUNCTIONAL_LINK_TEST_PASS.** SA nghiệm thu PR #1 tại HEAD e34c3251de7e45336852992477ec2b0c72cf5015 với ngoại lệ hồ sơ; [Final Review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7315310481). File giao việc đã đóng, [lịch sử Task](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/3f7d272bf048307fe454d0d26fffb9a50830539f/Task/TASK-001-espnow-link-smoke.md) được giữ. Owner quyết định merge. Không nạp lại firmware hoặc chạy lại test TASK-001; TASK-002 cần chốt design riêng. Xem giới hạn nghiệm thu tại [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md).
