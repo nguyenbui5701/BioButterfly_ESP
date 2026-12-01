@@ -63,7 +63,7 @@ Mỗi AI phải bắt đầu bằng **[Design/AGENTS.md](AGENTS.md)**, sau đó 
 - **Điều khiển M0:** gamepad ESP-NOW là kế hoạch chủ sở hữu; UI WebSocket trên điện thoại trong design cũ hiện được xem như ý tưởng cũ, KHÔNG là nguồn điều khiển chính.
 - **File nguồn gốc** (STL/Gerber) chỉ được đính kèm ở cuộc trò chuyện, **chưa có trong repository**; các AI cần xin lại file/hashes, không đoán đường dẫn.
 
-**Tình trạng:** TASK_001_FUNCTIONAL_LINK_TEST_PASS / SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / MERGED / TASK_002_DESIGN_PROPOSED.
+**Tình trạng:** TASK_001_FUNCTIONAL_LINK_TEST_PASS / SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / MERGED / TASK_002_READY / G2_FLASH_AUTHORIZATION_PENDING.
 
 ## Lưu ý quan trọng về ảnh tùy chỉnh horn mới
 
@@ -82,6 +82,6 @@ Google Drive tham khảo **đã truy cập và kiểm tra được** các nhóm 
 
 ## Current gate
 
-**FULL_DESIGN_DRAFT / TASK_001_FUNCTIONAL_LINK_TEST_PASS.** SA nghiệm thu PR #1 tại HEAD e34c3251de7e45336852992477ec2b0c72cf5015 với ngoại lệ hồ sơ; [Final Review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7315310481). File giao việc đã đóng, [lịch sử Task](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/3f7d272bf048307fe454d0d26fffb9a50830539f/Task/TASK-001-espnow-link-smoke.md) được giữ. Owner đã merge tại [694ce52](https://github.com/nguyenbui5701/BioButterfly_ESP/commit/694ce52ce25e6220335782e3ba4680f6110941ae). Không nạp lại firmware hoặc chạy lại test TASK-001; TASK-002 cần chốt design riêng. Xem giới hạn nghiệm thu tại [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md).
+**FULL_DESIGN_DRAFT / TASK_001_FUNCTIONAL_LINK_TEST_PASS.** SA nghiệm thu PR #1 tại HEAD e34c3251de7e45336852992477ec2b0c72cf5015 với ngoại lệ hồ sơ; [Final Review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7315310481). File giao việc đã đóng, [lịch sử Task](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/3f7d272bf048307fe454d0d26fffb9a50830539f/Task/TASK-001-espnow-link-smoke.md) được giữ. Owner đã merge tại [694ce52](https://github.com/nguyenbui5701/BioButterfly_ESP/commit/694ce52ce25e6220335782e3ba4680f6110941ae). Không nạp lại firmware hoặc chạy lại test TASK-001; TASK-002 đã được duyệt riêng theo ADR-020. Xem giới hạn nghiệm thu tại [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md).
 
-**TASK-002:** [21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md](21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md) — design đề xuất, chờ Owner duyệt; chưa có Task hoặc firmware mới.
+**TASK-002:** [21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md](21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md) — design đã duyệt tại 08bb9e563f24b9d535ab03cfc4f81c8b68f56382; [Task chính thức](../Task/TASK-002-gamepad-input-mvp.md). AI-SW thực hiện, AI-HW phối hợp pinout; chưa có firmware mới, chưa cấp quyền ghi flash G2.
