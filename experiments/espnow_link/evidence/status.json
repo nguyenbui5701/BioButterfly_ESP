@@ -1,0 +1,334 @@
+{
+  "task": "TASK-001",
+  "role": "AI-SW",
+  "design_sha": "5f133d4e63fd2aa14085600e6742a847f151ea4e",
+  "protocol": "LINK_TEST_V1",
+  "evidence_source": "S04 Owner console evidence retained, SA Section 16 and original AI-HW ZIP recovered from Library, auxiliary RF3 and RX upload logs; S05 TX historical Owner-report summaries separately identified, not original receipts.",
+  "tx": {
+    "chip": "ESP32-D0WD-V3",
+    "revision": "v3.1",
+    "module": "WROOM-32",
+    "flash_bytes": 4194304,
+    "flash_voltage": 3.3,
+    "flash_manufacturer": "0x5E",
+    "flash_device": "0x4016",
+    "port_observed": "COM5",
+    "backup_reads": 2,
+    "backup_sha256_match": true,
+    "backup_restore": "NOT_RUN",
+    "overwrite": "OWNER_APPROVED_AFTER_RF0",
+    "security": {
+      "source": "owner summary_tx.txt, espefuse 4.8.1",
+      "FLASH_CRYPT_CNT": 0,
+      "ABS_DONE_0": false,
+      "ABS_DONE_1": false,
+      "UART_DOWNLOAD_DIS": false,
+      "DISABLE_DL_ENCRYPT": false,
+      "DISABLE_DL_DECRYPT": false,
+      "DISABLE_DL_CACHE": false,
+      "SECURE_VERSION": 0,
+      "XPD_SDIO_FORCE": false,
+      "status": "PASS"
+    },
+    "backup_exception": {
+      "status": "SA_ACCEPTED_R2_1",
+      "historical_two_reads": "MATCH_REPORTED_IN_S04",
+      "current_two_files_equal": "AI_HW_REPORTED; accepted by SA",
+      "historical_byte_identity": "NOT_INDEPENDENTLY_VERIFIED_FOR_R2_1",
+      "restore": "NOT_RUN",
+      "reference": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7312570797"
+    }
+  },
+  "rx": {
+    "chip": "ESP32-C3 QFN32",
+    "revision": "v0.4",
+    "board": "Seeed XIAO ESP32-C3 (owner confirmed)",
+    "flash_bytes": 4194304,
+    "flash_manufacturer": "0x46",
+    "flash_device": "0x4016",
+    "port_observed": "COM3",
+    "backup": "OWNER_WAIVED",
+    "overwrite": "OWNER_APPROVED_AFTER_RF0",
+    "security": {
+      "source": "owner summary.txt",
+      "SPI_BOOT_CRYPT_CNT": 0,
+      "SECURE_BOOT_EN": false,
+      "DIS_DOWNLOAD_MODE": false,
+      "ENABLE_SECURITY_DOWNLOAD": false,
+      "DIS_DOWNLOAD_MANUAL_ENCRYPT": false,
+      "DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE": false,
+      "SECURE_VERSION": 0,
+      "status": "PASS"
+    }
+  },
+  "power": "OWNER_CONFIRMED USB only; no battery, servo or flight PCB",
+  "sdk": {
+    "platform": "espressif32@6.9.0",
+    "arduino": "2.0.17",
+    "idf": "4.4.7",
+    "installed_verified": true,
+    "rx_observed_packages": {
+      "platform": "6.9.0",
+      "arduino": "3.20017.0 (2.0.17)",
+      "esptool": "1.40501.0 (4.5.1)",
+      "riscv_toolchain": "8.4.0+2021r2-patch5"
+    },
+    "idf_verification": "Compile guard passed and actual TX/RX RADIO_READY/INFO banners show v4.4.7-dirty in all four archive runs.",
+    "tx_observed_packages": {
+      "platform": "6.9.0",
+      "esptool": "1.40501.0",
+      "xtensa": "8.4.0+2021r2-patch5",
+      "riscv": "8.4.0+2021r2-patch5",
+      "framework": "Pinned in platformio.ini and installed in shared package store; absent from TX pkg list excerpt"
+    },
+    "native_observed_packages": {
+      "platform": "1.2.1",
+      "unity": "2.6.0",
+      "scons": "4.40801.0",
+      "host_gcc_version": "NOT_RECORDED"
+    },
+    "runtime": "v4.4.7-dirty",
+    "tx_deployment_tool": "standalone esptool 4.8.1 admitted by SA; historical Owner reports actual write with four verifications and exit 0; raw original write log not retrieved"
+  },
+  "gates": {
+    "RF0": {
+      "status": "PASS",
+      "qualification": "SA Section 16 retains prior hardware/preflash and runtime identity evidence, accepted backup exception; final evidence completeness separate.",
+      "runtime_peer_check": "PASS_OBSERVED",
+      "local_config": "Runtime peer_configured=1, encrypted=1; private values not inspected",
+      "final_provenance_gaps": [
+        "Actual test distance not recorded in available sources",
+        "Original R3.3 Owner GO transcript, consumed receipt and full four-image write log not retrieved"
+      ]
+    },
+    "RF1": {
+      "status": "PASS",
+      "source_sha": "1076bfbc9fb20f05560339d9010205ac4b130207",
+      "command": "python -m platformio test -e native",
+      "result": "test/test_host/test_main.cpp:78 test_contract [PASSED]; native:test_host [PASSED]",
+      "seconds": 5.62,
+      "provenance": "Owner console excerpt, not independently rerun"
+    },
+    "RF2": {
+      "status": "PASS",
+      "qualification": "Both target build PASS (prior owner logs/hashes); on-device distinct role banners match build SHA and SDK. No source changes. Full original build logs not supplied.",
+      "source_sha": "1076bfbc9fb20f05560339d9010205ac4b130207"
+    },
+    "RF3": {
+      "status": "PASS",
+      "qualification": "SA accepts RF5_REBOOT mode s as functional equivalent; original RF3 capture additionally recovered and trace reconciled; actual distance remains unknown; no rerun",
+      "equivalent_run": "F39BFFE5",
+      "ack_unique": 10,
+      "scheduled": 10,
+      "rtt_p95_ms": 13,
+      "original_capture": {
+        "run": "F7506A11",
+        "ack_unique": 10,
+        "scheduled": 10,
+        "rtt_p95_ms": 7,
+        "source_label": "PENDING_TRACE_REVIEW retained in original capture; AI-SW offline trace reconciliation separately PASS",
+        "path": "evidence/physical_20261201/RF3_original_capture.log"
+      }
+    },
+    "RF4": {
+      "status": "PASS",
+      "run": "5CE5B526",
+      "scheduled": 1200,
+      "attempted": 1200,
+      "ack_unique": 1200,
+      "rx_unique": 1200,
+      "loss_pct": 0,
+      "rtt_ms": {
+        "min": 3,
+        "p50": 5,
+        "p95": 9,
+        "max": 40
+      },
+      "max_rx_gap_ms": 77,
+      "in_run_losses": 0,
+      "terminal_loss": {
+        "last_seq": 1200,
+        "delay_ms": 450
+      },
+      "nominal_seconds": 60,
+      "drain_ms": 500,
+      "send_error": 0,
+      "queue_drop": 0,
+      "skipped": 0,
+      "mac_failure": 0,
+      "late": 0,
+      "rejected": 0,
+      "unexpected": 0
+    },
+    "RF5": {
+      "status": "PASS",
+      "run": "DB106633",
+      "scheduled": 230,
+      "intentional_skips": 150,
+      "attempted": 80,
+      "ack_unique": 80,
+      "rx_unique": 80,
+      "attempted_loss_pct": 0,
+      "pause_slots": 50,
+      "pause_nominal_ms": 2500,
+      "loss_detection_ms": [
+        450,
+        450,
+        450
+      ],
+      "last_seq": [
+        20,
+        90,
+        160
+      ],
+      "recovery_seq": [
+        71,
+        141,
+        211
+      ],
+      "terminal_loss_separate": true,
+      "reboot": {
+        "run": "F39BFFE5",
+        "ack_unique": 10,
+        "scheduled": 10,
+        "fresh_zero_state": true,
+        "p95_ms": 13
+      }
+    },
+    "RF6": {
+      "status": "PASS",
+      "run": "A7C7423C",
+      "scheduled": 90,
+      "wrong_version_sent": 50,
+      "wrong_version_rejected": 50,
+      "reject_reason": 3,
+      "reject_last_valid_ms": 4065,
+      "invalid_ack": 0,
+      "valid_ack": 40,
+      "valid_sent": 40,
+      "recovery_seq": 71,
+      "optional_channel_mismatch": "NOT_RUN",
+      "other_wrong_peer_run_duplicate": "HOST_ONLY"
+    }
+  },
+  "RF_IF_001": "SUBMITTED_EXPERIMENTAL_PHYSICAL_PASS_SA_FINAL_REVIEW_PENDING",
+  "link_test_pass": false,
+  "build": {
+    "source_sha": "1076bfbc9fb20f05560339d9010205ac4b130207",
+    "owner_reported": true,
+    "rx": {
+      "status": "PASS",
+      "seconds": 37.83,
+      "sha256": "D0FB330CC418D663B687FD7834A558E5DCC8C37323011D7BC66B04B20F73586B"
+    },
+    "tx": {
+      "status": "PASS",
+      "seconds": 59.438,
+      "sha256": "5A0C5149B85D60A18CAAEFFECB74F51A2E9D4ACC0E9CBDAFA05386E4D12B78EB"
+    },
+    "historical_rx_failure": "namespace link vs POSIX link(), fixed at source_sha",
+    "binaries": "LOCAL_ONLY",
+    "role_banners": "TX/RX ready=1, exact build SHA and channel_ok=1/encrypted=1 evidenced in raw archive logs"
+  },
+  "upload": {
+    "status": "RUNTIME_PASS_DEPLOYMENT_PROVENANCE_PARTIAL",
+    "rx": {
+      "status": "PASS_LOG",
+      "tool": "PlatformIO esptool 4.5.1",
+      "address": "0x10000",
+      "bytes": 722448,
+      "hash_verified": true,
+      "sector_inclusive": [
+        "0x10000",
+        "0xC0FFF"
+      ],
+      "exit": "PlatformIO SUCCESS; numeric exit not present",
+      "log": "evidence/deployment/RX_upload_20261201_194549.sanitized.log"
+    },
+    "tx": {
+      "status": "OWNER_REPORTED_R3_3_WRITE_PASS_RUNTIME_OBSERVED",
+      "tool": "standalone esptool 4.8.1",
+      "verified_images_reported": "4/4",
+      "completed_writes_reported": "4/4",
+      "exit_code_reported": 0,
+      "owner_go": "HISTORICAL_OWNER_GO_REPORTED_2026-12-01; original message text not retrieved",
+      "r3_3_authorization_consumed": "1/1 REPORTED; ORIGINAL_RECEIPT_NOT_RETRIEVED",
+      "raw_tx_write_log": "NOT_RETRIEVED",
+      "readback": "NOT_RUN",
+      "scope": "Approved four images per Sections 10 and 15; reported actual sector ranges match",
+      "root_cause": "UNCONFIRMED (initial app-only layout mismatch consistent; transport root cause unconfirmed)"
+    },
+    "R2": {
+      "authorization": "CONSUMED_1_OF_1_SA_RECORDED",
+      "status": "STOP",
+      "exit_code_reported": 2,
+      "raw_receipt_and_log": "NOT_RETRIEVED; prior SA records preserved",
+      "flash_unchanged": "NOT_PROVEN"
+    },
+    "R3_2C": {
+      "status": "SA_ACCEPTED_STUB_PASS_REPORTED",
+      "root_cause": "UNCONFIRMED",
+      "raw_receipt_and_log": "NOT_RETRIEVED; prior SA records preserved"
+    }
+  },
+  "checkpoint": "PHYSICAL_LINK_PASS / FINAL_EVIDENCE_SUBMISSION / SA_DISPOSITION_PENDING / NO_HARDWARE_RERUN",
+  "runtime": {
+    "status": "PASS_PHYSICAL_OBSERVED",
+    "build_sha": "1076bfbc9fb20f05560339d9010205ac4b130207",
+    "roles": [
+      "TX",
+      "RX"
+    ],
+    "sdk": "v4.4.7-dirty",
+    "channel": 6,
+    "channel_ok": true,
+    "encrypted": true,
+    "peer_configured": true,
+    "ready": true,
+    "identity": "local private peer configuration accepted by runtime; no private values published",
+    "independent_flash_readback": "NOT_RUN"
+  },
+  "bench": {
+    "usb_only": "OWNER_REPORTED in historical readiness context; existing explicit S04 USB-only/no battery/no actuators approval retained",
+    "antenna_fitted": "OWNER_REPORTED readiness; host console prompt also records USB-only/antenna fitted requirement",
+    "actual_distance_m": null,
+    "distance_status": "UNKNOWN_NOT_RECORDED_IN_AVAILABLE_EVIDENCE; SA disposition required",
+    "other_conditions": "Not independently observed by AI-SW; no range certification"
+  },
+  "physical_evidence": {
+    "archive_sha256": "3e140968d5714406b006adfa9cf79be80765006e18a1605bf1f58ced9eba1855",
+    "archive_entries": 30,
+    "crc": "PASS",
+    "git_blob_match": "30/30",
+    "commit": "d33f069281d4cb0d55550294e0656693e9800e98",
+    "manifest": "evidence/physical_20261201/archive_manifest.json",
+    "offline_reconciliation": {
+      "status": "PASS",
+      "scheduled_slots": 1530,
+      "matched_valid_frames": 1330,
+      "raw_csv_summary_match": "all four runs",
+      "rtt_nearest_rank": "PASS",
+      "rx_gap_and_losses": "PASS",
+      "rf6_rejects": "50/50"
+    },
+    "SA_review": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7314326837",
+    "source_sha": "1076bfbc9fb20f05560339d9010205ac4b130207"
+  },
+  "physical_link_pass": true,
+  "final_closure": {
+    "status": "SUBMITTED_WITH_DOCUMENTARY_GAPS",
+    "latest_main": "3f7d272bf048307fe454d0d26fffb9a50830539f",
+    "approved_review": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7314326837",
+    "source_changes": "NONE",
+    "no_hardware_rerun": true,
+    "original_files_missing": [
+      "R3.3 original explicit GO transcript and original authorization/consumption receipt",
+      "Full original sanitized TX four-image write log and actual sector/verification output",
+      "Original R1/R2/R3 STOP logs and connection/authorization receipts (SA records retained)",
+      "Actual RF bench distance"
+    ],
+    "sa_final_review_required": true,
+    "merge": "NOT_AUTHORIZED",
+    "next_task": "TASK-002 design proposal only after closure and scoped approval; no implementation"
+  }
+}

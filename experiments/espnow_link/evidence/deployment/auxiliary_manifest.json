@@ -1,0 +1,29 @@
+{
+  "provenance": "Original files retrieved from Owner Library; SHA256 calculated from original bytes; published versions sanitized/normalized; raw originals not modified.",
+  "files": [
+    {
+      "original_name": "log.txt",
+      "path": "evidence/physical_20261201/RF3_original_capture.log",
+      "original_sha256": "fa29457b4a53b43006521800f10f7f1cae0819e0e68d3b353957d92d47429149",
+      "published_sha256": "f4a9aba4b3a0ad4b129eaa02b830203d540efd066e2dbfadff71d823a4039140",
+      "git_blob_sha": "5c038607510654362d6f969361066c25a33f91f7",
+      "transformation": "CRLF to LF; original source label PENDING_TRACE_REVIEW preserved"
+    },
+    {
+      "original_name": "RX_upload_20261201_194549.log",
+      "path": "evidence/deployment/RX_upload_20261201_194549.sanitized.log",
+      "original_sha256": "8891e3f246b18577ee52e872baa17a28d0ffc383e64b0bce7282579cdd6002b0",
+      "published_sha256": "694a24db529fea9cc9651d73141bc4a71c3e2d193a8f760f4a165671356a7ac1",
+      "git_blob_sha": "684b4b208b3cb24243cf976706a2e12384a47cc4",
+      "transformation": "UTF-16LE BOM to UTF-8, CRLF to LF, MAC redacted"
+    },
+    {
+      "original_name": "RF4_RF6_V3_console_20261201_211954.log",
+      "path": "evidence/physical_20261201/host_console.sanitized.log",
+      "original_sha256": "887b1210872c9b1de1331e8176d665b925b40b0d641ac33d7d18be9fe8f97f99",
+      "published_sha256": "58e8be465907cc3feec25ea5baed1660442230c82c7769d17b1a099c8cadcec9",
+      "git_blob_sha": "a3fdb142fe17a52862a1ee18fbdc0e52e9c50d74",
+      "transformation": "UTF-16LE BOM to UTF-8, CRLF to LF; source readiness prompts and NUL values preserved"
+    }
+  ]
+}

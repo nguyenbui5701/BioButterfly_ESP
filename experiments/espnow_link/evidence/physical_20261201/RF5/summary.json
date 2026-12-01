@@ -1,0 +1,111 @@
+{
+  "mode": "p",
+  "run": "DB106633",
+  "tx_summary": {
+    "run": "db106633",
+    "mode": "p",
+    "scheduled": "230",
+    "skipped": "150",
+    "attempted": "80",
+    "send_error": "0",
+    "mac_success": "80",
+    "mac_failure": "0",
+    "ack_unique": "80",
+    "rejected": "0",
+    "late": "0",
+    "outside": "0",
+    "unexpected": "0",
+    "queue_drop": "0",
+    "pending": "0",
+    "rtt_n": "80",
+    "min": "3",
+    "p50": "6",
+    "p95": "14",
+    "max": "23"
+  },
+  "rx_summary": {
+    "run": "db106633",
+    "mode": "p",
+    "unique": "80",
+    "rejected": "0",
+    "losses": "4",
+    "max_gap_ms": "2552",
+    "last_seq": "230",
+    "last_valid_ms": "14517",
+    "ack_attempt": "80",
+    "ack_error": "0",
+    "ack_skip": "0",
+    "mac_success": "80",
+    "mac_failure": "0",
+    "queue_drop": "0",
+    "trace_overflow": "0",
+    "unexpected": "0",
+    "outside": "0",
+    "pending": "0"
+  },
+  "loss_pct": 65.21739130434783,
+  "in_run_losses": [
+    {
+      "ms": "4467",
+      "last_valid_ms": "4017",
+      "delay_ms": "450",
+      "last_seq": "20"
+    },
+    {
+      "ms": "7978",
+      "last_valid_ms": "7528",
+      "delay_ms": "450",
+      "last_seq": "90"
+    },
+    {
+      "ms": "11465",
+      "last_valid_ms": "11015",
+      "delay_ms": "450",
+      "last_seq": "160"
+    }
+  ],
+  "terminal_losses": [
+    {
+      "ms": "14967",
+      "last_valid_ms": "14517",
+      "delay_ms": "450",
+      "last_seq": "230"
+    }
+  ],
+  "rx_recoveries": [
+    {
+      "ms": "3069",
+      "seq": "1"
+    },
+    {
+      "ms": "6565",
+      "seq": "71"
+    },
+    {
+      "ms": "10066",
+      "seq": "141"
+    },
+    {
+      "ms": "13567",
+      "seq": "211"
+    }
+  ],
+  "negative_sent": 0,
+  "negative_rejected": 0,
+  "trace_counts": {
+    "tx": 230,
+    "rx": 80,
+    "rejects": 0
+  },
+  "gate": "RF5",
+  "preparation": {
+    "rx_cdc_disconnect": true,
+    "rx_cdc_reopens": 1,
+    "tx_boot_banner": true,
+    "rx_boot_banner": true,
+    "fresh_zero_status": true,
+    "info_match": true,
+    "rx_boot_banner_status": "CAPTURED"
+  },
+  "acceptance": "PASS_HOST_CHECK"
+}

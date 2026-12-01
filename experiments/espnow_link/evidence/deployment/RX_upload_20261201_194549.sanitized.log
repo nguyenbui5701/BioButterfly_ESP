@@ -1,0 +1,81 @@
+Processing link_rx (extends: radio_base; board: seeed_xiao_esp32c3; upload_speed: 115200; build_flags: -DLINK_RX=1 -DARDUINO_USB_CDC_ON_BOOT=1; build_src_filter: +<link_protocol.cpp> +<radio.cpp> +<rx.cpp>; platform: espressif32@6.9.0; framework: arduino; platform_packages: framework-arduinoespressif32@3.20017.0; monitor_speed: 115200; monitor_eol: LF; monitor_dtr: 0; monitor_rts: 0; board_upload.flash_size: 4MB; board_build.flash_mode: dio; board_build.f_flash: 40000000L; board_upload.before_reset: no_reset; board_upload.after_reset: no_reset; extra_scripts: pre:test/build_meta.py)
+--------------------------------------------------------------------------------
+Tool Manager: Installing platformio/tool-mkspiffs @ ~2.230.0
+Downloading 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Unpacking 0% 10% 20% 30% 40%
+Tool Manager: tool-mkspiffs@2.230.0 has been installed!
+Tool Manager: Installing platformio/tool-mklittlefs @ ~1.203.0
+Downloading 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Unpacking 0% 10% 20%
+Tool Manager: tool-mklittlefs@1.203.210628 has been installed!
+Tool Manager: Installing platformio/tool-mkfatfs @ ~2.0.0
+Downloading 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Unpacking 0% 10% 20% 30% 40% 50%
+Tool Manager: tool-mkfatfs@2.0.1 has been installed!
+<lambda>(["upload"], [".pio\build\link_rx\firmware.bin"])
+AVAILABLE: cmsis-dap, esp-bridge, esp-builtin, esp-prog, espota, esptool, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa
+CURRENT: upload_protocol = esptool
+BeforeUpload(["upload"], [".pio\build\link_rx\firmware.bin"])
+Using manually specified: COM3
+"C:\Python\Python310\python.exe" "D:\PlatformIO\packages\tool-esptoolpy\esptool.py" --chip esp32c3 --port "COM3" --baud 115200 --before no_reset --after no_reset write_flash -z --flash_mode dio --flash_freq 40m --flash_size 4MB 0x10000 .pio\build\link_rx\firmware.bin
+esptool.py v4.5.1
+Serial port COM3
+WARNING: Pre-connection option "no_reset" was selected. Connection may fail if the chip is not in bootloader or flasher stub mode.
+Connecting...
+Chip is ESP32-C3 (revision v0.4)
+Features: WiFi, BLE
+Crystal is 40MHz
+MAC: [REDACTED_MAC]
+Uploading stub...
+Running stub...
+Stub running...
+Configuring flash size...
+Flash will be erased from 0x00010000 to 0x000c0fff...
+Compressed 722448 bytes to 437785...
+Writing at 0x00010000... (3 %)
+Writing at 0x0001be00... (7 %)
+Writing at 0x00025a21... (11 %)
+Writing at 0x0002e2fc... (14 %)
+Writing at 0x00034615... (18 %)
+Writing at 0x0003afd5... (22 %)
+Writing at 0x000413b8... (25 %)
+Writing at 0x00046dd4... (29 %)
+Writing at 0x0004cb64... (33 %)
+Writing at 0x00052d49... (37 %)
+Writing at 0x00058d68... (40 %)
+Writing at 0x0005e955... (44 %)
+Writing at 0x00065030... (48 %)
+Writing at 0x0006a6a8... (51 %)
+Writing at 0x00070832... (55 %)
+Writing at 0x00076c13... (59 %)
+Writing at 0x0007cb66... (62 %)
+Writing at 0x000828a1... (66 %)
+Writing at 0x000889e9... (70 %)
+Writing at 0x0008ef81... (74 %)
+Writing at 0x00095344... (77 %)
+Writing at 0x0009b416... (81 %)
+Writing at 0x000a1575... (85 %)
+Writing at 0x000a7398... (88 %)
+Writing at 0x000aeed7... (92 %)
+Writing at 0x000b5917... (96 %)
+Writing at 0x000bba7a... (100 %)
+Wrote 722448 bytes (437785 compressed) at 0x00010000 in 2.4 seconds (effective 2430.8 kbit/s)...
+Hash of data verified.
+
+Leaving...
+Staying in bootloader.
+========================= [SUCCESS] Took 11.98 seconds =========================
+
+Environment    Status    Duration
+-------------  --------  ------------
+link_tx        IGNORED
+link_rx        SUCCESS   00:00:11.983
+native         IGNORED
+========================= 1 succeeded in 00:00:11.983 =========================
+
+********************************************************************************
+There is a new version 6.2.0 of PlatformIO available.
+Please upgrade it via `platformio upgrade` or `python -m pip install -U platformio` command.
+Changes: https://docs.platformio.org/en/latest/history.html
+********************************************************************************
+
