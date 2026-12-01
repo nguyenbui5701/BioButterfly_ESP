@@ -79,7 +79,14 @@
       "platformio_native": "NOT_RUN",
       "radio_and_role_runtime": "IMPLEMENTED_MAP_INDEPENDENT_UNCOMPILED",
       "board_input": "IMPLEMENTED_CANDIDATE_HELD",
-      "targets": "BLOCKED_G0"
+      "targets": "BLOCKED_G0",
+      "board_mock": {
+        "status": "PASS",
+        "log": "evidence/host-board-mock.log",
+        "source_sha": "1a53a50c4bf0b21b35508fe0637a1d555f1e0a54",
+        "scope": "Host Arduino stub only; 64 active-low combinations; no target build/electrical claim",
+        "source_blob_identity": "8/8 verified in commit tree"
+      }
     },
     "G2": {
       "status": "DOSSIER_PREPARED_NOT_ADMISSIBLE",

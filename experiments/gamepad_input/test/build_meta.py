@@ -10,8 +10,10 @@ admission = root / "evidence" / "g0_admission.json"
 if not report.is_file() or not admission.is_file():
     raise RuntimeError("G0 BLOCKED: GP-HW-001 R1 requires explicit SA documentary disposition")
 record = json.loads(admission.read_text(encoding="utf-8"))
+# Hash the canonical tracked report; Windows checkout CRLF conversion is not a source change.
+report_bytes = subprocess.check_output(["git", "show", "HEAD:experiments/gamepad_input/evidence/GP-HW-001.md"], cwd=root)
 if (record.get("status") != "SA_APPROVED_WITH_DOCUMENTARY_EXCEPTION"
-        or record.get("report_sha256") != hashlib.sha256(report.read_bytes()).hexdigest()
+        or record.get("report_sha256") != hashlib.sha256(report_bytes).hexdigest()
         or not record.get("sa_review_url")
         or record.get("scope") != "TASK-002 USB-only diagnostic bench"):
     raise RuntimeError("G0 BLOCKED: missing or mismatched SA admission")
