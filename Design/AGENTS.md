@@ -1,6 +1,6 @@
 # BioButterfly_ESP — AGENT ENTRYPOINT
 
-**Status:** RULES_DRAFT for full product; TASK-001 scoped approval recorded 2026-11-24. **Last update:** 2026-11-23. **Baseline extension:** owner-supplied real STL/Gerber/ESP-NOW plan.  
+**Status:** RULES_DRAFT for full product; TASK-001 functional bench acceptance recorded 2026-12-01. **Last update:** 2026-12-01. **Baseline extension:** owner-supplied real STL/Gerber/ESP-NOW plan.  
 **Read this file FIRST in every new AI working session.** All paths are relative to repository root.
 
 ## 1. Select exactly one working role
@@ -78,12 +78,12 @@ Do not mark `PASS` without reproducible evidence. Do not merge your own PR or pe
 - **Screenshot-specific warning:** mezger's Futaba 3F preset is 25T/**5.92mm**, not owner's SDS1601 25T/**4.9mm**. The screenshot's 6mm adjacent / 12mm outer arrangement **was NOT selected**. **P7 (3.5mm adjacent / 7mm outer) is OWNER-APPROVED**; source auto-generates hole count, so explicitly generate exactly three hole centers. Absolute H1 distance from spline axis remains unapproved. Design/18 contains verified source code and rules.
 - **Highest-risk blockers:** the chosen fully printed 25T/Ø4.90mm SDS1601 mating spline is untested (metal horn 21T proposal is historical and superseded); four 1.5mm carbon sockets do not all fit on actual print; the PCB Gerber/drill revisions and schematic/BOM must be reconciled before power.
 - **Software:** ESP-NOW needs TWO firmware sides (TX gamepad + RX XIAO ESP32-C3), explicit peer binding, neutral arm, receiver-side watchdog, STOP priority, no implicit dual-source takeover.
-- **Tasks:** rules-first requirement satisfied. Only TASK-001 isolated radio experiment is approved; other implementation scopes remain blocked. No CAD, PCB or flight firmware edits authorized.
+- **Tasks:** rules-first requirement satisfied. TASK-001 isolated radio experiment is completed; no new implementation scope is approved. No CAD, PCB or flight firmware edits authorized.
 
 ## First communication experiment — scoped owner approval recorded
 
-AI-SW and SA must read the [approved immutable plan](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/5f133d4e63fd2aa14085600e6742a847f151ea4e/Design/20_ESPNOW_LINK_SMOKE_PRETASK_PLAN.md). Owner approval is recorded in [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md), commit 0cac45ae57ab9534911f239d3a526e7497de9681. Read the active assignment [TASK-001](../Task/TASK-001-espnow-link-smoke.md) once issued; if absent, do not implement. Only standalone USB-powered board-to-board radio DATA/ACK testing is authorized, subject to preflight. All other gates remain unchanged.
+AI-SW and SA must read the [approved immutable plan](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/5f133d4e63fd2aa14085600e6742a847f151ea4e/Design/20_ESPNOW_LINK_SMOKE_PRETASK_PLAN.md). Owner approval is recorded in [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md), commit 0cac45ae57ab9534911f239d3a526e7497de9681. TASK-001 is closed by [final SA review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7315310481); the [historical assignment](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/3f7d272bf048307fe454d0d26fffb9a50830539f/Task/TASK-001-espnow-link-smoke.md) is retained in Git history, not an active authorization. No more TASK-001 hardware writes or tests authorized. All other gates remain unchanged.
 
 ## 6. Current reality
 
-Full product Design is **DESIGN_DRAFT**. TASK-001 alone is **SCOPED_DESIGN_APPROVED**; implementation may start when the SA-issued assignment exists. No physical result has been verified. Specialist roles are not independently running agents.
+Full product Design is **DESIGN_DRAFT**. TASK-001 is **SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / LINK_TEST_PASS (functional bench only)**; Owner merge pending. Next TASK-002 needs scoped design approval and assignment. No actuator or flight authorization. Specialist roles are not independently running agents.
