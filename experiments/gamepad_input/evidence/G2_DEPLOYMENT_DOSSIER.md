@@ -39,3 +39,7 @@ Owner serial excerpt confirms existing TASK001 RX ready=1, build 1076bfbc9fb20f0
 
 ## CR001 completed / consolidated G2 proposal
 RX bounded bootloader read complete 32768 bytes; structure/XOR/embedded SHA match; descriptor v5.4.1-1-g2f7dcd862a-dirty, DIO/80MHz/4MiB. Numeric read exit missing. Vendor unsupported older application on newer bootloader, prior empirical app success not guarantee. No further reads. See G2_CR001_RX_BOOTLOADER_INSPECTION.md and G2_CONSOLIDATED_PROPOSAL.md. Propose G2-CR-002 TX app-only / RX bootloader+app only, preserve actual RX 2MiB layout/metadata/data. Offline candidate image checks and separate SA/Owner risk approval required. G1 full logs missing, no rerun. No writes authorized/consumed.
+
+
+## CR002 Owner GO recorded — conditional receipts
+SA https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160 / Task §11 at 716a4bdf9961d07a8faea01486c3ba6322631cce. Owner accepts approved narrow RX migration risks; two distinct conditional receipts issued, offline candidate guards NOT_RUN, current eligible/consumed 0/0. See G2_CR002_FAST_TRACK_HANDOFF.md and per-device authorization JSON. Private local runner delivered, no pull into frozen checkout, no build or further reads; RX first and TX only after RX runtime PASS; G3 direct on both runtime PASS. Final review not yet requested. Preserve all original evidence and limitations.

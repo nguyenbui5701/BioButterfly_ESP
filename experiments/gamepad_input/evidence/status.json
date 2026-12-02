@@ -167,8 +167,8 @@
       }
     },
     "G2": {
-      "status": "CR001_READ_ONLY_COMPLETE_RX_BOOTLOADER_VERSION_MISMATCH_MIGRATION_PROPOSED",
-      "authorization": "NOT_ISSUED",
+      "status": "OWNER_GO_RECORDED_CONDITIONAL_RECEIPTS_ISSUED_OFFLINE_GUARDS_NOT_RUN",
+      "authorization": "OWNER_GO_CONDITIONAL_ON_LOCAL_OFFLINE_GUARDS",
       "writes": 0,
       "manifest": "TX app-only; RX proposed bootloader+app only; retain actual 2MiB partition/OTA/data. SA and new Owner GO required. No writes.",
       "installed_verification": {
@@ -202,7 +202,7 @@
         "reviewed_head": "83b70bc12ee77263c76ade01df519fd9b056bbaf",
         "latest_main": "efa10f472cdb647ed9842dda63b8be37ef24d9da",
         "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
-        "status": "BOUNDED_READ_SEQUENCE_COMPLETE",
+        "status": "CLOSED_NO_MORE_READS",
         "authorized_writes": 0,
         "consumed_writes": 0,
         "tx_ota": {
@@ -423,7 +423,7 @@
         }
       },
       "proposed_deployment": {
-        "status": "PROPOSED_NOT_AUTHORIZED",
+        "status": "OWNER_ACCEPTED_CONDITIONAL_OFFLINE_GUARDS_PENDING",
         "tx": {
           "images": 1,
           "range": "[0x10000,0xCE000)",
@@ -446,6 +446,35 @@
         "preconditions": "Local offline image_info/header/checksum/target and hash/size verification; prior security/USB conditions and preserved original read/old apps; SA then explicit Owner risk acceptance and GO.",
         "authorized_writes": 0,
         "consumed_writes": 0
+      },
+      "cr002": {
+        "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160",
+        "reviewed_head": "9c2e61294c9edb829a552dc6b814de3dd910edac",
+        "main": "716a4bdf9961d07a8faea01486c3ba6322631cce",
+        "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner message 2026-12-02: approves TX app-only and RX bootloader+app; retains partition/OTA; accepts RX bootloader/single-slot overwrite/80-to-40MHz/no full RX backup/no guaranteed restore risks. No authorization to retry or restore.",
+        "receipt_order": [
+          "GP002-CR002-RX-7347748160",
+          "GP002-CR002-TX-7347748160"
+        ],
+        "receipts_issued": 2,
+        "eligible_launches_now": 0,
+        "consumed": 0,
+        "offline_guards": "NOT_RUN_OWNER_FROZEN_CHECKOUT_REQUIRED",
+        "runner": {
+          "name": "g2_cr002_fast_track.py",
+          "sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
+          "delivery": "Private conversation download only; contains private comparison identities, not committed. Syntax compile and in-memory parser fixture performed; no Windows/COM/pinned candidate execution by AI."
+        },
+        "reference": {
+          "arduino": "2.0.17",
+          "dio_bootloader_elf_git_blob": "763e5ba97be9b7738f327aa47fd23a5a77157af2",
+          "dio_sdkconfig_h_git_blob": "80086732ccf17962c0ce760f4415d2acb0ea45ee",
+          "builder_git_blob": "5b11c1a9bba6fa39bc99cad5dccbd1d43cbdac25",
+          "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
+          "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
+        },
+        "next": "Local guard PASS then RX once, normal runtime PASS then TX once, both runtime PASS then G3. No intermediate SA review on conforming results."
       }
     },
     "G3": {
@@ -459,5 +488,5 @@
     "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
     "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
   ],
-  "latest_main": "efa10f472cdb647ed9842dda63b8be37ef24d9da"
+  "latest_main": "716a4bdf9961d07a8faea01486c3ba6322631cce"
 }
