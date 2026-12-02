@@ -51,3 +51,6 @@ Owner reports corrupted TX serial banner and runtime STOP; exact source/build/re
 
 ## Actual deployment reconciliation
 Three Owner files reviewed in full: both write logs exit0, exact reported scopes and byte counts, verify 3/3; both receipts consumed 2/2, zero remaining. Guard PASS marker matches manifest 3/3; detailed guard/image_info and full G1 logs missing. RX exact runtime PASS. TX runtime STOP; 5040 identical corrupt lines, zero exact banners. Original STOP retained. See G2_CR002_DEPLOYMENT_RECONCILIATION.md. Await SA focused TX-only runtime observation disposition; no new hardware operation or G3.
+
+## Section 12 SA acceptance / one-shot TX Serial recovery
+https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7348488427; exact reviewed head 2aa4d34b3c5152d08ea323766a974df1dce147db, current main ce998cfbe9be2c1782117f4376d7981e3bc7c044. Both writes accepted documentary, RX runtime PASS, original TX STOP retained, write receipts exhausted. One supplemental observation authorized, not run. Separate receipt GP002-TX-SERIAL-7348488427, conditional G3 only if exact banner PASS. See G2_TX_SERIAL_RECOVERY_ADMISSION.md. No further flash, reset, rebuild, reprovision or restore. Final review pending actual G3 evidence.

@@ -167,7 +167,7 @@
       }
     },
     "G2": {
-      "status": "CR002_WRITES_PASS_RX_RUNTIME_PASS_TX_RUNTIME_STOP_RECONCILED",
+      "status": "SA_WRITES_ACCEPTED_RX_RUNTIME_PASS_TX_SERIAL_RECOVERY_ONE_SHOT_GO_NOT_RUN",
       "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
       "writes": 2,
       "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
@@ -474,7 +474,7 @@
           "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
           "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
         },
-        "next": "Await SA focused one-shot TX runtime observation disposition; no reflash, no reset or repeat runtime until approved; G3 blocked",
+        "next": "One supplemental TX Serial observation; G3 only on exact PASS; no new writes",
         "runtime_stop": {
           "phase": "tx-runtime",
           "reason": "tx exact runtime banner absent or fault observed",
@@ -557,11 +557,40 @@
             "runtime": "STOP_NO_EXACT_BANNER"
           },
           "limits": "Original three uploaded files read in full; raw serial bytes unavailable; no independent firmware binary rehash, hardware execution, post-write readback or proof of unchanged data outside reported erase intervals. Original full G1 logs still missing."
+        },
+        "serial_recovery": {
+          "approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7348488427",
+          "reviewed_head": "2aa4d34b3c5152d08ea323766a974df1dce147db",
+          "main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044",
+          "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+          "receipt": "GP002-TX-SERIAL-7348488427",
+          "status": "AUTHORIZED_NOT_RUN",
+          "attempts_max": 1,
+          "consumed": 0,
+          "port": "COM5",
+          "baud": 115200,
+          "format": "8N1",
+          "dtr": false,
+          "rts": false,
+          "flow_control": false,
+          "passive_seconds": 2,
+          "response_seconds_max": 10,
+          "command": "info LF once",
+          "raw_capture": true,
+          "original_stop_retained": true,
+          "runner": {
+            "name": "gp002_tx_recovery_g3.py",
+            "sha256": "aa85fd4c8bd3310aa7d5552c89daefe374c2d33526b47109f27fe457642f78fe",
+            "bytes": 18647,
+            "delivery": "private conversation file, no firmware source changes",
+            "validation": "Python syntax; all byte split banner fixtures; corrupt/reset/truncated negative fixtures; live and synthetic 210-slot trace parser; no Windows or COM execution"
+          },
+          "remaining_flash_writes": 0
         }
       }
     },
     "G3": {
-      "status": "BLOCKED_TX_RUNTIME_STOP"
+      "status": "CONDITIONAL_GO_NOT_RUN_WAIT_TX_EXACT_RECOVERY_PASS"
     }
   },
   "task001_changes": 0,
@@ -571,5 +600,5 @@
     "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
     "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
   ],
-  "latest_main": "716a4bdf9961d07a8faea01486c3ba6322631cce"
+  "latest_main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044"
 }
