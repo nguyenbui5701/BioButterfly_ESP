@@ -167,7 +167,7 @@
       }
     },
     "G2": {
-      "status": "OWNER_GO_RECORDED_CONDITIONAL_RECEIPTS_ISSUED_OFFLINE_GUARDS_NOT_RUN",
+      "status": "CR002_TX_RUNTIME_STOP_OWNER_REPORTED_PENDING_EXISTING_LOG_RECONCILIATION",
       "authorization": "OWNER_GO_CONDITIONAL_ON_LOCAL_OFFLINE_GUARDS",
       "writes": 0,
       "manifest": "TX app-only; RX proposed bootloader+app only; retain actual 2MiB partition/OTA/data. SA and new Owner GO required. No writes.",
@@ -423,7 +423,7 @@
         }
       },
       "proposed_deployment": {
-        "status": "OWNER_ACCEPTED_CONDITIONAL_OFFLINE_GUARDS_PENDING",
+        "status": "STOP_TX_RUNTIME_REPORTED",
         "tx": {
           "images": 1,
           "range": "[0x10000,0xCE000)",
@@ -474,11 +474,23 @@
           "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
           "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
         },
-        "next": "Local guard PASS then RX once, normal runtime PASS then TX once, both runtime PASS then G3. No intermediate SA review on conforming results."
+        "next": "STOP; reconcile existing logs and seek SA targeted runtime observation recovery",
+        "runtime_stop": {
+          "phase": "tx-runtime",
+          "reason": "tx exact runtime banner absent or fault observed",
+          "source": "Owner pasted corrupt/truncated serial excerpt; complete local receipt/guard/write/runtime logs not supplied yet",
+          "observed_suffix": "sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
+          "exact_build": "NOT_VERIFIED",
+          "cause": "UNCONFIRMED",
+          "inference": "If exact issued runner used unchanged, reaching tx-runtime requires existing tx_write_pass marker and TX launch requires prior RX runtime pass. Do not promote any write/guard/runtime until actual receipts/logs reconciled.",
+          "runner_sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
+          "runner_limitation": "Serial 115200, timeout .25s, sends info once after 1.5s, decodes each readline with replacement and searches each chunk independently; split response could fail exact match, but actual corrupt characters not explained by chunking alone. No root cause confirmed.",
+          "next": "Preserve STOP and all consumed markers, collect existing local logs offline. Request SA targeted TX runtime observation recovery only; no flash retry, no rebuild, no reset/repeat runtime/G3 without disposition."
+        }
       }
     },
     "G3": {
-      "status": "NOT_RUN"
+      "status": "BLOCKED_TX_RUNTIME_STOP"
     }
   },
   "task001_changes": 0,

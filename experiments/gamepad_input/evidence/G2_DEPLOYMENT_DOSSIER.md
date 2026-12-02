@@ -43,3 +43,7 @@ RX bounded bootloader read complete 32768 bytes; structure/XOR/embedded SHA matc
 
 ## CR002 Owner GO recorded — conditional receipts
 SA https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160 / Task §11 at 716a4bdf9961d07a8faea01486c3ba6322631cce. Owner accepts approved narrow RX migration risks; two distinct conditional receipts issued, offline candidate guards NOT_RUN, current eligible/consumed 0/0. See G2_CR002_FAST_TRACK_HANDOFF.md and per-device authorization JSON. Private local runner delivered, no pull into frozen checkout, no build or further reads; RX first and TX only after RX runtime PASS; G3 direct on both runtime PASS. Final review not yet requested. Preserve all original evidence and limitations.
+
+
+## CR002 TX runtime STOP
+Owner reports corrupted TX serial banner and runtime STOP; exact source/build/ready not established. No full guard/write/receipt/RX runtime logs retrieved. See G2_CR002_TX_RUNTIME_STOP.md. Preserve original STOP and consumed markers; no further launch/retry or G3. Request targeted SA disposition for offline log reconciliation and, only if required and approved, one bounded non-writing Serial observation. No firmware changes.
