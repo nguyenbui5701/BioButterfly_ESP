@@ -167,10 +167,10 @@
       }
     },
     "G2": {
-      "status": "CR001_RX_OLD_APP_RUNTIME_PASS_BOOTLOADER_INSPECTION_PENDING",
+      "status": "CR001_READ_ONLY_COMPLETE_RX_BOOTLOADER_VERSION_MISMATCH_MIGRATION_PROPOSED",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "Both OTA selections and capacities compatible; old RX application ready, same IDF; actual bootloader inspection pending before consolidated G2 review. No writes.",
+      "manifest": "TX app-only; RX proposed bootloader+app only; retain actual 2MiB partition/OTA/data. SA and new Owner GO required. No writes.",
       "installed_verification": {
         "source": "Owner pasted console; numeric exit codes not supplied",
         "tx": {
@@ -202,7 +202,7 @@
         "reviewed_head": "83b70bc12ee77263c76ade01df519fd9b056bbaf",
         "latest_main": "efa10f472cdb647ed9842dda63b8be37ef24d9da",
         "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
-        "status": "READ_ONLY_GO",
+        "status": "BOUNDED_READ_SEQUENCE_COMPLETE",
         "authorized_writes": 0,
         "consumed_writes": 0,
         "tx_ota": {
@@ -297,7 +297,7 @@
             "length": 8192,
             "read": "PASS_CONSUMED_1_OF_1"
           },
-          "boot_chain": "Existing TASK001 app same SDK worked; actual bootloader mismatch unresolved, actual boot version/header/security and selected app evidence pending. Normal boot observation first; bounded bootloader read only if needed per SA."
+          "boot_chain": "Actual bootloader IDF5.4.1-1 dirty vs app SDK4.4.7; valid image, vendor unsupported compatibility direction; prior old app ready is empirical only."
         },
         "rx_read_scope": {
           "offset": "0x8000",
@@ -306,7 +306,7 @@
           "consumed": 1
         },
         "conditional_reads": "Actual table-declared OTA <=0x2000 if necessary; bounded bootloader [0,0x8000) if needed after overlap check; Section 10 conditions",
-        "g2_review": "PENDING_ONE_BOUNDED_RX_BOOTLOADER_INSPECTION",
+        "g2_review": "CONSOLIDATED_SUBMISSION_WITH_NARROW_RX_MIGRATION_CR",
         "record": "evidence/G2_CR001_ADMISSION.md",
         "rx_ota": {
           "status": "OFFLINE_PASS_METADATA_SELECTS_APP0_UNDER_PINNED_POLICY",
@@ -335,7 +335,7 @@
               "tail_erased": true
             }
           ],
-          "policy": "IDF v4.4.7: seq1 wins; (1-1)%1=0. Actual installed RX bootloader version/config and runtime boot selection not observed in this recovery.",
+          "policy": "v5.4.1 reference source inspected: same CRC/validity/max sequence and modulo selection as v4.4.7; sole ota_0. Actual dirty configuration unknown; loaded offset not printed.",
           "slot": "ota_0",
           "offset": "0x10000",
           "capacity_bytes": 2097152,
@@ -363,13 +363,89 @@
           }
         },
         "rx_bootloader_read": {
-          "status": "AUTHORIZED_NECESSARY_NOT_RUN",
+          "status": "COMPLETE_BINARY_INSPECTION_PASS",
           "offset": "0x0",
           "length": "0x8000",
           "attempts_max": 1,
-          "consumed": 0,
-          "justification": "Normal application serial output insufficient under Section 10; prior bootloader mismatch remains. Actual validated partition first data at 0x9000; no app/data overlap. Read ends at table start 0x8000."
+          "consumed": 1,
+          "read_exit": "NOT_CAPTURED_IN_UPLOADED_LOG",
+          "bytes": 32768,
+          "read_seconds": 3.2,
+          "actual_image": {
+            "length": 19520,
+            "magic": "0xE9",
+            "chip_id": 5,
+            "chip": "ESP32-C3",
+            "segments": [
+              {
+                "addr": "0x3fcd5820",
+                "bytes": 4424
+              },
+              {
+                "addr": "0x403cc710",
+                "bytes": 2880
+              },
+              {
+                "addr": "0x403ce710",
+                "bytes": 12120
+              }
+            ],
+            "entry": "0x403cc710",
+            "flash_mode": "DIO",
+            "flash_frequency_mhz": 80,
+            "flash_size_bytes": 4194304,
+            "checksum": "0x40",
+            "checksum_match": true,
+            "embedded_sha256_match": true,
+            "tail_all_ff": true,
+            "descriptor_sdk": "v5.4.1-1-g2f7dcd862a-dirty",
+            "descriptor_build_date": "Mar 28 2025 06:28:17"
+          },
+          "private_sha256": "COMPUTED_NOT_PUBLISHED",
+          "security": "Prior TASK001 read-only eFuse admission RX encryption/secure boot off, secure_version=0, download enabled; current plaintext valid image, no visible signature block; no current eFuse reread."
         }
+      },
+      "current_compatibility": {
+        "tx": {
+          "status": "APP_ONLY_CANDIDATE",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity": 1310720
+        },
+        "rx": {
+          "status": "APP_ONLY_NOT_ADMITTED_VENDOR_UNSUPPORTED_VERSION_DIRECTION",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity": 2097152,
+          "partition": "VALID_DIFFERENT_LAYOUT",
+          "bootloader": "VALID_IDF5_4_1",
+          "proposed": "G2-CR-002 scoped bootloader+app only; no partition migration"
+        }
+      },
+      "proposed_deployment": {
+        "status": "PROPOSED_NOT_AUTHORIZED",
+        "tx": {
+          "images": 1,
+          "range": "[0x10000,0xCE000)",
+          "sectors": 190
+        },
+        "rx": {
+          "images": 2,
+          "bootloader": {
+            "offset": "0x0",
+            "bytes": 12464,
+            "sha256": "551199F81B3CC7D8DEE7F7EC71679C499780A94AED306C39FDA6351587918F01",
+            "range": "[0x0,0x4000)",
+            "sectors": 4
+          },
+          "app": {
+            "range": "[0x10000,0xC8000)",
+            "sectors": 184
+          }
+        },
+        "preconditions": "Local offline image_info/header/checksum/target and hash/size verification; prior security/USB conditions and preserved original read/old apps; SA then explicit Owner risk acceptance and GO.",
+        "authorized_writes": 0,
+        "consumed_writes": 0
       }
     },
     "G3": {

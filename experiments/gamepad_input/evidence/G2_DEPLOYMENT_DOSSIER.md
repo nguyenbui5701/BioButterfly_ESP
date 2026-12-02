@@ -35,3 +35,7 @@ RX one OTA read consumed 1/1, exit0, received 8192-byte file; independently comp
 
 ## RX application boot observation
 Owner serial excerpt confirms existing TASK001 RX ready=1, build 1076bfbc9fb20f05560339d9010205ac4b130207, SDK v4.4.7-dirty, channel_ok=1, encrypted=1. Fresh reset, actual bootloader version/header/security and selected application offset not shown. Prior bootloader mismatch unresolved. See G2_CR001_RX_BOOT_OBSERVATION.md. One bounded read [0,0x8000) now justified under Section 10, no overlap with actual table/data/app. No other reads, no repeat tests or write authorization. Final combined G2 review pending offline inspection.
+
+
+## CR001 completed / consolidated G2 proposal
+RX bounded bootloader read complete 32768 bytes; structure/XOR/embedded SHA match; descriptor v5.4.1-1-g2f7dcd862a-dirty, DIO/80MHz/4MiB. Numeric read exit missing. Vendor unsupported older application on newer bootloader, prior empirical app success not guarantee. No further reads. See G2_CR001_RX_BOOTLOADER_INSPECTION.md and G2_CONSOLIDATED_PROPOSAL.md. Propose G2-CR-002 TX app-only / RX bootloader+app only, preserve actual RX 2MiB layout/metadata/data. Offline candidate image checks and separate SA/Owner risk approval required. G1 full logs missing, no rerun. No writes authorized/consumed.
