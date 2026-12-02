@@ -54,3 +54,7 @@ Three Owner files reviewed in full: both write logs exit0, exact reported scopes
 
 ## Section 12 SA acceptance / one-shot TX Serial recovery
 https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7348488427; exact reviewed head 2aa4d34b3c5152d08ea323766a974df1dce147db, current main ce998cfbe9be2c1782117f4376d7981e3bc7c044. Both writes accepted documentary, RX runtime PASS, original TX STOP retained, write receipts exhausted. One supplemental observation authorized, not run. Separate receipt GP002-TX-SERIAL-7348488427, conditional G3 only if exact banner PASS. See G2_TX_SERIAL_RECOVERY_ADMISSION.md. No further flash, reset, rebuild, reprovision or restore. Final review pending actual G3 evidence.
+
+
+## R2 combined evidence recovery
+Original TX recovery raw prefix/receipt and existing detailed image_info/guard logs now reconciled offline; no additional hardware observation or build. G2 runtime PASS retained; G3 R2 calibration 4/4 PASS, actual neutral link counters 175/175, physical LX STOP. See G3_CALIBRATION_R2_RESULT.md. Both flash receipts consumed; no further writes.

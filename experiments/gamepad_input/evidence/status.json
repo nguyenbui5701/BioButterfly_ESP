@@ -167,7 +167,7 @@
       }
     },
     "G2": {
-      "status": "SA_RUNTIME_RECOVERY_DOCUMENTARY_PASS_RETAINED",
+      "status": "RUNTIME_PASS_RAW_RECOVERY_AND_EXISTING_GUARD_LOGS_RECONCILED",
       "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
       "writes": 2,
       "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
@@ -460,7 +460,7 @@
         "receipts_issued": 2,
         "eligible_launches_now": 0,
         "consumed": 2,
-        "offline_guards": "OWNER_RUNNER_PASS_RECEIPT_RECONCILED_RAW_GUARD_AND_IMAGE_INFO_LOGS_NOT_SUPPLIED",
+        "offline_guards": "OWNER_ORIGINAL_DETAILED_LOGS_RECONCILED_3_OF_3_NO_RERUN",
         "runner": {
           "name": "g2_cr002_fast_track.py",
           "sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
@@ -474,7 +474,7 @@
           "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
           "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
         },
-        "next": "G3-only R2; no remaining write or G2 observation",
+        "next": "No G2 work remaining; preserve write receipts 2/2 consumed. Full original G1 logs not recovered.",
         "runtime_stop": {
           "phase": "tx-runtime",
           "reason": "tx exact runtime banner absent or fault observed",
@@ -564,7 +564,7 @@
           "main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044",
           "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
           "receipt": "GP002-TX-SERIAL-7348488427",
-          "status": "CONSUMED_DOCUMENTARY_PASS_RETAINED_BY_SA_SECTION13",
+          "status": "CONSUMED_PASS_RAW_RECONCILED",
           "attempts_max": 1,
           "consumed": 1,
           "port": "COM5",
@@ -587,12 +587,12 @@
           },
           "remaining_flash_writes": 0,
           "reported_exact_banner": "ROLE=TX GP_INPUT_V1 ready=1 build=26505f1257cdd552a0bbcb717e370e480ce7449c sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
-          "raw_receipt": "original raw recovery remains offline at Owner; R2 prior guard verifies and packages existing files without second observation"
+          "raw_receipt": "Uploaded R2 combined ZIP: exact 134-byte contiguous LF banner, SHA256 matches supplemental receipt, one info at t2.062 after open_return t0.062, raw/event coverage complete, 12s receipt. Prior STOP retained."
         }
       }
     },
     "G3": {
-      "status": "SA_OWNER_R2_GO_ONE_ATTEMPT_NOT_RUN",
+      "status": "R2_CALIBRATION_PASS_4_OF_4_LINK_OBSERVED_PHYSICAL_LX_STOP",
       "first_attempt": {
         "session": "E8CA3531",
         "distance_m": 0.5,
@@ -694,7 +694,7 @@
           "remaining_flash_writes": 0
         }
       },
-      "next": "STOP R1 preserved; request explicit narrow R2 disposition with operator-confirmed neutral before center, display and check center before sweep, no second G2 info/flash/reset; no automatic retry.",
+      "next": "STOP retained; request SA disposition for same already-started session only if both boards remain active unchanged, no info/start/calibration/reflash/reset; preserve initial trace overflow if any; manual action confirmation and fresh authorized capture for Section7. No autonomous retry or new commands until disposition.",
       "r2": {
         "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349116248",
         "reviewed_head": "d4e906bd4a99312437b214bf543286122cdde1a4",
@@ -702,9 +702,9 @@
         "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
         "owner_go": "Explicit current Owner GO for one R2 calibration attempt",
         "receipt": "GP002-G3-R2-7349116248",
-        "status": "AUTHORIZED_NOT_RUN",
+        "status": "CONSUMED_STOP_AFTER_CALIBRATION_PASS",
         "max_attempts": 1,
-        "consumed": 0,
+        "consumed": 1,
         "runner": {
           "name": "gp002_g3_calibration_r2.py",
           "sha256": "6c8a95080be7781adb7cd2467e07c893ff2361aa2f122fdc1956662c18bb5c9c",
@@ -737,7 +737,71 @@
         "on_invalid": "STOP before sweep/finish/start; LX anomaly focused AI-HW GPIO34 and mechanical return diagnosis",
         "g3": "unchanged Section7 acceptance after calibration PASS, no interim review",
         "remaining_flash_writes": 0,
-        "info_count": 0
+        "info_count": 0,
+        "evidence": {
+          "archive": "G3_R2_FINAL_EVIDENCE_PRIVATE.zip",
+          "manifest_entries_verified": 24,
+          "prior_r1_identical_files": 8,
+          "raw_event_coverage": {
+            "recovery_tx": 438,
+            "r1_tx": 292,
+            "r2_tx": 6211,
+            "r2_rx": 5392
+          },
+          "prior_write_log_hashes_match": 2,
+          "center_confirmation_t": 24.812,
+          "center_command_t": 27.812,
+          "sweep_go_t": 68.703,
+          "finish_t": 91.703,
+          "centers": [
+            1943,
+            1910,
+            1920,
+            1903
+          ],
+          "center_delta": [
+            -3,
+            -3,
+            -5,
+            1
+          ],
+          "low": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "high": [
+            4095,
+            4095,
+            4095,
+            4095
+          ],
+          "complete": 4,
+          "session": "DAAE6FAF",
+          "tx_commands": [
+            "cal center",
+            "cal finish",
+            "start DAAE6FAF"
+          ],
+          "rx_commands": [
+            "start DAAE6FAF"
+          ],
+          "last_seq": 175,
+          "last_ack_unique": 175,
+          "last_rx_accepted": 175,
+          "last_rx_rejected": 0,
+          "matched_live_payload_snapshots": 44,
+          "live_state": "all 44 matching samples neutral flags3 axes0 bitmap0000",
+          "nominal_elapsed_s": 8.75,
+          "reason": "G3 physical state not sustained: LX LEFT (other controls released) incomplete raw line at close",
+          "tail": "GP_LIVE role=TX state=OK ms=2411",
+          "end_sent": false,
+          "actual_session_current_state": "UNKNOWN potentially active after host closes; no deliberate reset allowed",
+          "normal_trace": "NOT_RUN",
+          "buttons": "NOT_RUN",
+          "stale_recovery": "NOT_RUN"
+        }
       }
     }
   },

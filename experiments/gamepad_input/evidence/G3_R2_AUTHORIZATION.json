@@ -5,9 +5,9 @@
   "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
   "owner_go": "Explicit current Owner GO for one R2 calibration attempt",
   "receipt": "GP002-G3-R2-7349116248",
-  "status": "AUTHORIZED_NOT_RUN",
+  "status": "CONSUMED_STOP_AFTER_CALIBRATION_PASS",
   "max_attempts": 1,
-  "consumed": 0,
+  "consumed": 1,
   "runner": {
     "name": "gp002_g3_calibration_r2.py",
     "sha256": "6c8a95080be7781adb7cd2467e07c893ff2361aa2f122fdc1956662c18bb5c9c",
@@ -40,5 +40,6 @@
   "on_invalid": "STOP before sweep/finish/start; LX anomaly focused AI-HW GPIO34 and mechanical return diagnosis",
   "g3": "unchanged Section7 acceptance after calibration PASS, no interim review",
   "remaining_flash_writes": 0,
-  "info_count": 0
+  "info_count": 0,
+  "result": "Calibration 4/4 PASS; G3 first LX movement STOP, session DAAE6FAF started; no end command. No reuse."
 }
