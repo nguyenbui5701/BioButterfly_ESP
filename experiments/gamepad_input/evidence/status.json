@@ -592,7 +592,7 @@
       }
     },
     "G3": {
-      "status": "FRESH_RUNTIME_CALIBRATION_PASS_PHYSICAL_LX_STOP_LIVE_PHASE_ALIAS",
+      "status": "S16_OBSERVATION_CORRECTION_OWNER_GO_NOT_RUN",
       "first_attempt": {
         "session": "E8CA3531",
         "distance_m": 0.5,
@@ -994,6 +994,33 @@
           "current_session": "UNKNOWN may remain active; no new commands/reset without SA disposition",
           "remaining_flash_writes": 0
         }
+      },
+      "observation_s16": {
+        "receipt": "GP002-G3-OBSERVATION-7351126767",
+        "status": "ISSUED_CONDITIONAL_NOT_RUN",
+        "max_attempts": 1,
+        "consumed": 0,
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7351126767",
+        "reviewed_head": "b5f6ef3e927e2a6487003031303a7ed1d8e5db29",
+        "main": "55cd7fd7bf791f5b588749ca32ff97d22fe37d73",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner GO for Section16 revised observation; local mutually exclusive path selection required",
+        "runner": {
+          "name": "gp002_g3_observation_s16.py",
+          "bytes": 60089,
+          "sha256": "57050f9b16a2beaa4f1d30c7e93a52e43107c703168f409961b2f76b4d829e86",
+          "delivery": "Private conversation download; not committed because contains private evidence pins",
+          "base": "Section15 runner 31cea8647e45f796c78877c4e6f5e933abfdd3101690076160787df3ccee6ffa",
+          "validation": "Python compile PASS; 51 focused host checks (actual uploaded archive pin sets R1/R2/continuation/Fresh 39 files, Fresh manifest12/12, Fresh receipt check/tamper, actual 150+150 disjoint seq pattern and isolated-LX predicate on replay with synthetic host timing, synthetic disjoint nonneutral/button/combo and negative gaps/short/nonoverlap/wrong session/contradiction/mismatch, fake serial stale/reset/corrupt/repeated fragments/forbidden commands, one-use/path guards, synthetic exact normal280/280 plus full trace pause/recovery/counter conservation, missing denominator/overflow/stale negatives/23s limit). No integrated Windows or actual COM flow."
+        },
+        "paths": {
+          "CONTINUE": "Only if confirmed uninterrupted same powered boards F27536F7, local CONTINUITY_OK, passive 5s bound with >=1s overlap, seq beyond 1983/1984, clock/counter continuity and exact common where available, one status each before physical actions. No info/start/cal/reset.",
+          "FRESH": "If interrupted/unknown choose FRESH with RESET_GO before launch; one controlled normal reset each, Section15 exact readiness/zero summaries/calibration and fresh unique session. No fallback."
+        },
+        "live": "Same session, flags3 OK, each >=6 contiguous samples and device elapsed >=1s, overlap host >=1s, adjacent gap<=400ms, strict previous isolation/opposite direction/neutral/buttons/combo predicates, exact common seq equality when available, independent displayed values/age/seq, no adjacent inference.",
+        "formal": "Timed practice 5 states then one READY, pre-capture summaries, capture RX then TX; 5x2.8s neutral/isolated LX/B1/LX+B1/release, normal>=10s exact >=95% joint/all slots, representative ordered exact runs each >=1s on both trace clocks and >=20 seq span, pause2.5s/recovery3s/end/drain/status/dump; <=23s capture and512 records, no new overflow/fault, stale<=500ms, fresh exact recovery anchored to trace; reconcile cumulative residuals, retain historical overflow.",
+        "remaining_flash_writes": 0,
+        "final": "GP-IF-001 and SA Final Review pending real evidence; STOP on failure, no retry or path switch."
       }
     }
   },
@@ -1004,5 +1031,5 @@
     "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
     "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
   ],
-  "latest_main": "e029b46423fb9f5802e19fb55a3496a01d05dfc4"
+  "latest_main": "55cd7fd7bf791f5b588749ca32ff97d22fe37d73"
 }
