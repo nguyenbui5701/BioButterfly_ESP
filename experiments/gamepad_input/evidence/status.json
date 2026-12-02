@@ -167,7 +167,7 @@
       }
     },
     "G2": {
-      "status": "SA_WRITES_ACCEPTED_RX_RUNTIME_PASS_TX_SERIAL_RECOVERY_ONE_SHOT_GO_NOT_RUN",
+      "status": "TX_RUNTIME_RECOVERY_PASS_OWNER_CONSOLE_REPORTED_RAW_RECONCILIATION_PENDING",
       "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
       "writes": 2,
       "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
@@ -474,7 +474,7 @@
           "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
           "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
         },
-        "next": "One supplemental TX Serial observation; G3 only on exact PASS; no new writes",
+        "next": "G3-only Owner explicitly authorized one new calibration attempt after reported failed movement procedure; no second G2 observation, no info, no reset or flash",
         "runtime_stop": {
           "phase": "tx-runtime",
           "reason": "tx exact runtime banner absent or fault observed",
@@ -564,9 +564,9 @@
           "main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044",
           "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
           "receipt": "GP002-TX-SERIAL-7348488427",
-          "status": "AUTHORIZED_NOT_RUN",
+          "status": "CONSUMED_OWNER_REPORTED_EXACT_PASS",
           "attempts_max": 1,
-          "consumed": 0,
+          "consumed": 1,
           "port": "COM5",
           "baud": 115200,
           "format": "8N1",
@@ -585,12 +585,60 @@
             "delivery": "private conversation file, no firmware source changes",
             "validation": "Python syntax; all byte split banner fixtures; corrupt/reset/truncated negative fixtures; live and synthetic 210-slot trace parser; no Windows or COM execution"
           },
-          "remaining_flash_writes": 0
+          "remaining_flash_writes": 0,
+          "reported_exact_banner": "ROLE=TX GP_INPUT_V1 ready=1 build=26505f1257cdd552a0bbcb717e370e480ce7449c sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
+          "raw_receipt": "not yet uploaded; local R1 runner requires prior receipt/raw prefix hash and exact banner, event and inventory reconciliation before port open"
         }
       }
     },
     "G3": {
-      "status": "CONDITIONAL_GO_NOT_RUN_WAIT_TX_EXACT_RECOVERY_PASS"
+      "status": "CALIBRATION_STOP_OWNER_APPROVED_ONE_R1_ATTEMPT_PENDING",
+      "first_attempt": {
+        "session": "E8CA3531",
+        "distance_m": 0.5,
+        "calibration": [
+          {
+            "axis": "LX",
+            "low": 1937,
+            "center": 1946,
+            "high": 1949
+          },
+          {
+            "axis": "LY",
+            "low": 1907,
+            "center": 1913,
+            "high": 1915
+          },
+          {
+            "axis": "RX",
+            "low": 1919,
+            "center": 1925,
+            "high": 1930
+          },
+          {
+            "axis": "RY",
+            "low": 1898,
+            "center": 1902,
+            "high": 1905
+          }
+        ],
+        "result": "CAL_RESULT ok=0",
+        "source": "Owner pasted console; original raw folder not uploaded",
+        "cause": "Insufficient measured movement; possible incomplete Owner operation, not independently proven; no hardware fault established",
+        "link_start": "not reached according to console and runner flow; R1 local prior events guard mandatory"
+      },
+      "r1": {
+        "owner_go": "Explicit user message TÔI CHO PHÉP THỰC HIENJ LẠI; manual one attempt in existing G3 scope, not a new SA technical decision",
+        "runner": "gp002_g3_calibration_r1.py",
+        "sha256": "a9092f09345ad7ddddbd7a02276032d2ae2e5d192eb6beca8a42fa7dd52f1b79",
+        "bytes": 20474,
+        "status": "NOT_RUN",
+        "prior_evidence_guard": "receipt exact banner/raw prefix, full result inventory, original hashes and events exactly info/cal center/cal finish and no RX commands",
+        "calibration": "10s left, 10s right, 3s release after center; unchanged >=200 each side",
+        "opens": "one each for G3 only, DTR/RTS false; prior runner closed handles, no deliberate reset; STOP on corruption/reset/unexpected boot",
+        "info_count": 0,
+        "remaining_flash_writes": 0
+      }
     }
   },
   "task001_changes": 0,
