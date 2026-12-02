@@ -167,10 +167,10 @@
       }
     },
     "G2": {
-      "status": "STOP_RX_INSTALLED_LAYOUT_MISMATCH",
+      "status": "G2_CR001_FOCUSED_READ_ONLY_GO_OWNER_EXECUTION_PENDING",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "BLOCKED_RX_ACTUAL_LAYOUT; TX OTA selection pending; no combined write admission",
+      "manifest": "G2-CR-001 read-only admitted, final TX/RX offsets and compatibility not proven; no write permission",
       "installed_verification": {
         "source": "Owner pasted console; numeric exit codes not supplied",
         "tx": {
@@ -196,6 +196,25 @@
         "persistent_write_commands": "NONE_OBSERVED",
         "evidence": "evidence/G2_INSTALLED_LAYOUT_STOP.md",
         "next": "SA focused G2-CR-001 disposition; analyze existing TX OTA data; RX minimal read-only actual partition inspection if approved"
+      },
+      "cr001": {
+        "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7346869808",
+        "reviewed_head": "83b70bc12ee77263c76ade01df519fd9b056bbaf",
+        "latest_main": "efa10f472cdb647ed9842dda63b8be37ef24d9da",
+        "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "status": "READ_ONLY_GO",
+        "authorized_writes": 0,
+        "consumed_writes": 0,
+        "tx_ota": "EXISTING_FILE_REPORTED_8192_BYTES_NOT_RETRIEVED",
+        "rx_partition_read": "NOT_RUN_OWNER_COM_PORT_REQUIRED",
+        "rx_read_scope": {
+          "offset": "0x8000",
+          "length": "0x1000",
+          "attempts_max": 1
+        },
+        "conditional_reads": "Actual table-declared OTA <=0x2000 if necessary; bounded bootloader [0,0x8000) if needed after overlap check; Section 10 conditions",
+        "g2_review": "PENDING_ACTUAL_LAYOUT_AND_BOOT_EVIDENCE",
+        "record": "evidence/G2_CR001_ADMISSION.md"
       }
     },
     "G3": {
@@ -209,5 +228,5 @@
     "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
     "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
   ],
-  "latest_main": "5c36727fbb42ea20745628df418134b43ff138ed"
+  "latest_main": "efa10f472cdb647ed9842dda63b8be37ef24d9da"
 }
