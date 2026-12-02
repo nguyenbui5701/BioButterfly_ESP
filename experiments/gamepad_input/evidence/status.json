@@ -592,7 +592,7 @@
       }
     },
     "G3": {
-      "status": "CALIBRATION_STOP_OWNER_APPROVED_ONE_R1_ATTEMPT_PENDING",
+      "status": "R1_CALIBRATION_STOP_CENTER_LX_AT_UPPER_RAIL",
       "first_attempt": {
         "session": "E8CA3531",
         "distance_m": 0.5,
@@ -632,13 +632,69 @@
         "runner": "gp002_g3_calibration_r1.py",
         "sha256": "a9092f09345ad7ddddbd7a02276032d2ae2e5d192eb6beca8a42fa7dd52f1b79",
         "bytes": 20474,
-        "status": "NOT_RUN",
+        "status": "CONSUMED_STOP",
         "prior_evidence_guard": "receipt exact banner/raw prefix, full result inventory, original hashes and events exactly info/cal center/cal finish and no RX commands",
         "calibration": "10s left, 10s right, 3s release after center; unchanged >=200 each side",
         "opens": "one each for G3 only, DTR/RTS false; prior runner closed handles, no deliberate reset; STOP on corruption/reset/unexpected boot",
         "info_count": 0,
-        "remaining_flash_writes": 0
-      }
+        "remaining_flash_writes": 0,
+        "evidence": {
+          "archive": "G3_CALIBRATION_R1_OWNER_GO.zip",
+          "manifest_files_verified": 7,
+          "raw_bytes": 292,
+          "raw_line_match": true,
+          "event_byte_coverage": 292,
+          "commands": {
+            "tx": [
+              "cal center",
+              "cal finish"
+            ],
+            "rx": []
+          },
+          "center_to_finish_seconds": 23,
+          "axes": [
+            {
+              "axis": "LX",
+              "low": 0,
+              "center": 4095,
+              "high": 4095,
+              "complete": 0
+            },
+            {
+              "axis": "LY",
+              "low": 0,
+              "center": 1909,
+              "high": 4095,
+              "complete": 1
+            },
+            {
+              "axis": "RX",
+              "low": 0,
+              "center": 1923,
+              "high": 4095,
+              "complete": 1
+            },
+            {
+              "axis": "RY",
+              "low": 0,
+              "center": 1898,
+              "high": 4095,
+              "complete": 1
+            }
+          ],
+          "calibration_pass_axes": 3,
+          "all_axes_span": 4095,
+          "owner_reports_movement": true,
+          "reason": "calibration failed",
+          "cause": "LX center sampled at upper rail; why is not established. Prior LX center 1946; premature movement or failure to return to neutral plausible; electrical intermittent not excluded.",
+          "original_write_log_hashes_match": 2,
+          "prior_recovery_raw": "not included; local runner reported prior guard passed",
+          "start_commands": 0,
+          "info_count": 0,
+          "remaining_flash_writes": 0
+        }
+      },
+      "next": "STOP R1 preserved; request explicit narrow R2 disposition with operator-confirmed neutral before center, display and check center before sweep, no second G2 info/flash/reset; no automatic retry."
     }
   },
   "task001_changes": 0,
