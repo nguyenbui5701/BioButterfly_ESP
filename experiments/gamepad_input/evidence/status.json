@@ -167,10 +167,10 @@
       }
     },
     "G2": {
-      "status": "G2_CR001_FOCUSED_READ_ONLY_GO_OWNER_EXECUTION_PENDING",
+      "status": "CR001_RX_PARTITION_PASS_TX_OTA_SELECTION_PASS_RX_OTA_BOOT_PENDING",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "G2-CR-001 read-only admitted, final TX/RX offsets and compatibility not proven; no write permission",
+      "manifest": "TX app0 metadata selected; RX actual valid single OTA_0 2MiB fits new app; no partition migration indicated by capacity; app-only candidate both, not admitted before RX OTA and boot compatibility",
       "installed_verification": {
         "source": "Owner pasted console; numeric exit codes not supplied",
         "tx": {
@@ -205,15 +205,108 @@
         "status": "READ_ONLY_GO",
         "authorized_writes": 0,
         "consumed_writes": 0,
-        "tx_ota": "EXISTING_FILE_REPORTED_8192_BYTES_NOT_RETRIEVED",
-        "rx_partition_read": "NOT_RUN_OWNER_COM_PORT_REQUIRED",
+        "tx_ota": {
+          "status": "OFFLINE_PASS_METADATA_SELECTS_APP0",
+          "bytes": 8192,
+          "owner_hash_match": true,
+          "boot_app0_manifest_match": true,
+          "records": [
+            {
+              "sector": 0,
+              "seq": 1,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0x4743989a",
+              "crc_match": true,
+              "erased": false,
+              "positive_sequence": true
+            },
+            {
+              "sector": 1,
+              "seq": 0,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0xffffffff",
+              "crc_match": true,
+              "erased": false,
+              "positive_sequence": false
+            }
+          ],
+          "policy": "IDF v4.4.7 exact source inspected: validity excludes UINT32_MAX seq, INVALID/ABORTED state and CRC mismatch; seq zero not explicitly excluded, lower than seq1. Maximum seq1 selected; (1-1)%2=0. Actual runtime fallback not independently observed now.",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity_bytes": 1310720,
+          "sector_range": "[0x10000,0xCE000)"
+        },
+        "rx_partition_read": {
+          "status": "PASS",
+          "read_exit": 0,
+          "decode_exit": 0,
+          "bytes": 4096,
+          "owner_hash_match": true,
+          "table_md5_match": true,
+          "termination": "0xC0 all remaining bytes FF",
+          "entries": [
+            {
+              "name": "nvs",
+              "type": 1,
+              "subtype": 2,
+              "offset": 36864,
+              "size": 20480,
+              "flags": 0
+            },
+            {
+              "name": "otadata",
+              "type": 1,
+              "subtype": 0,
+              "offset": 57344,
+              "size": 8192,
+              "flags": 0
+            },
+            {
+              "name": "app0",
+              "type": 0,
+              "subtype": 16,
+              "offset": 65536,
+              "size": 2097152,
+              "flags": 0
+            },
+            {
+              "name": "spiffs",
+              "type": 1,
+              "subtype": 130,
+              "offset": 2162688,
+              "size": 1966080,
+              "flags": 0
+            },
+            {
+              "name": "coredump",
+              "type": 1,
+              "subtype": 3,
+              "offset": 4128768,
+              "size": 65536,
+              "flags": 0
+            }
+          ],
+          "validated": "magic 5/5; MD5; termination; positive sizes; sector/app alignment; uniqueness; nonoverlap; bounds <= 4MiB",
+          "actual_app_capacity_bytes": 2097152,
+          "app_offset": "0x10000",
+          "remaining_bytes": 1346816,
+          "app_count": 1,
+          "sector_range": "[0x10000,0xC8000)",
+          "ota": {
+            "offset": "0xE000",
+            "length": 8192,
+            "read": "AUTHORIZED_NECESSARY_NOT_RUN"
+          },
+          "boot_chain": "Existing TASK001 app same SDK worked; actual bootloader mismatch unresolved, actual boot version/header/security and selected app evidence pending. Normal boot observation first; bounded bootloader read only if needed per SA."
+        },
         "rx_read_scope": {
           "offset": "0x8000",
           "length": "0x1000",
-          "attempts_max": 1
+          "attempts_max": 1,
+          "consumed": 1
         },
         "conditional_reads": "Actual table-declared OTA <=0x2000 if necessary; bounded bootloader [0,0x8000) if needed after overlap check; Section 10 conditions",
-        "g2_review": "PENDING_ACTUAL_LAYOUT_AND_BOOT_EVIDENCE",
+        "g2_review": "PENDING_RX_OTA_AND_BOOT_CHAIN_EVIDENCE",
         "record": "evidence/G2_CR001_ADMISSION.md"
       }
     },
