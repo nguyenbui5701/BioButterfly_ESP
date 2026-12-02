@@ -1,0 +1,249 @@
+PINNED UPSTREAM 2/2 PASS
+{
+  "flight_command_safety/src/fc_safety.cpp": {
+    "git_blob": "bc6100fc5269e0bd35c71832e772ac9367c4d551",
+    "sha256": "b8f6323d89c3f1cfd969a8524f1683d9e541172628f0b1a5289207c1a571245a"
+  },
+  "flight_command_safety/test/test_fc.cpp": {
+    "git_blob": "23f2e81a6c69c5ae5000d4862be7eb50764ece14",
+    "sha256": "a3cf95ca832a6db37a26e900703a7819671055cb459b8b24bd59889f336a4a82"
+  },
+  "gamepad_input/src/gp_protocol.cpp": {
+    "git_blob": "722400d7c10c090066aa4107857bd64334ec20c8",
+    "sha256": "0816fa37ca685b7cd9aa4f57936ee0ab43846c3d9c34559b78fe31e9b77a36b8"
+  },
+  "flight_command_safety/include/fc_safety.h": {
+    "git_blob": "a2631d2bf22db4d39238dbc90cd8b9290156fc42",
+    "sha256": "895bbb7d5a7e0b07a753f93f85fa0e966e3a0fb000fce1c56a998c79c87fcb25"
+  },
+  "gamepad_input/include/gp_protocol.h": {
+    "git_blob": "5790b6d8ac7d491854e6dde23ba9ff3189390db1",
+    "sha256": "73b333db82cd2aa682ce595f2f143e8ef282cb5f1a0a5b5ee40704969daa4aa9"
+  },
+  "flight_command_safety/test/run_host.py": {
+    "git_blob": "9f44b0c411cd96a546e2ccda960ff5987ce48ffc",
+    "sha256": "f164302d5b34944777b172a316b048e54b883b4ea7a1611311d347b8f1d3a3f9"
+  }
+}
+COMMAND ["/usr/bin/g++", "--version"]
+STDOUT
+g++ (Debian 14.2.0-19) 14.2.0
+Copyright (C) 2024 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/gcov", "--version"]
+STDOUT
+gcov (Debian 14.2.0-19) 14.2.0
+JSON format version: 2
+Copyright (C) 2024 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O0", "-g", "--coverage", "-I/mnt/data/task003/experiments/flight_command_safety/include", "-I/mnt/data/task003/experiments/gamepad_input/include", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "-c", "/mnt/data/task003/experiments/flight_command_safety/src/fc_safety.cpp", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/fc_safety.o"]
+STDOUT
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O0", "-g", "--coverage", "-I/mnt/data/task003/experiments/flight_command_safety/include", "-I/mnt/data/task003/experiments/gamepad_input/include", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "-c", "/mnt/data/task003/experiments/flight_command_safety/test/test_fc.cpp", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/test_fc.o"]
+STDOUT
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O0", "-g", "--coverage", "-I/mnt/data/task003/experiments/flight_command_safety/include", "-I/mnt/data/task003/experiments/gamepad_input/include", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "-c", "/mnt/data/task003/experiments/gamepad_input/src/gp_protocol.cpp", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/gp_protocol.o"]
+STDOUT
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O0", "-g", "--coverage", "-I/mnt/data/task003/experiments/flight_command_safety/include", "-I/mnt/data/task003/experiments/gamepad_input/include", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/fc_safety.o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/test_fc.o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/gp_protocol.o", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/fc_tests"]
+STDOUT
+
+STDERR
+
+EXIT 0
+COMMAND ["/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/fc_tests"]
+STDOUT
+C0 PASS: 28 golden bytes, 8004 single-axis values, 64 bitmaps, mapper/decoder rejection and sequence
+C1 PASS: all six modes, neutral499/500 hold999/1000 gap100/101 watchdog449/450, STOP/health/reboot/session/clock/queue
+C2 PASS seed=1511505923 episodes=1000 injections=12000 injected_categories=927,1002,1025,932,978,1024,1042,1026,1056,995,983,1010, events=128149 modes=2010,90792,6070,13000,13301,2976,
+ALL PASS checks=747141 state_observations=129293 modes=2060,91681,6103,13098,13341,3010,
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/gcov", "-b", "-c", "--json-format", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/fc_safety.o", "/mnt/data/task003/experiments/flight_command_safety/src/fc_safety.cpp"]
+STDOUT
+File '/usr/include/c++/14/array'
+Lines executed:100.00% of 2
+No branches
+Calls executed:100.00% of 1
+
+File '/mnt/data/task003/experiments/flight_command_safety/src/fc_safety.cpp'
+Lines executed:100.00% of 91
+Branches executed:100.00% of 312
+Taken at least once:81.73% of 312
+Calls executed:98.71% of 465
+
+File '/mnt/data/task003/experiments/flight_command_safety/include/fc_safety.h'
+No executable lines
+No branches
+No calls
+
+File '/usr/include/c++/14/limits'
+Lines executed:100.00% of 1
+No branches
+No calls
+
+Creating 'fc_safety.gcov.json.gz'
+Lines executed:100.00% of 94
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/gcov", "-b", "-c", "--json-format", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/test_fc.o", "/mnt/data/task003/experiments/flight_command_safety/test/test_fc.cpp"]
+STDOUT
+File '/mnt/data/task003/experiments/flight_command_safety/test/test_fc.cpp'
+Lines executed:100.00% of 124
+Branches executed:99.81% of 1039
+Taken at least once:54.86% of 1039
+Calls executed:84.99% of 1319
+
+File '/usr/include/c++/14/bits/stl_algobase.h'
+Lines executed:88.89% of 9
+Branches executed:100.00% of 6
+Taken at least once:50.00% of 6
+Calls executed:100.00% of 2
+
+File '/usr/include/c++/14/bits/new_allocator.h'
+Lines executed:0.00% of 1
+No branches
+No calls
+
+File '/usr/include/c++/14/array'
+Lines executed:91.30% of 23
+No branches
+Calls executed:96.88% of 32
+
+File '/usr/include/c++/14/bits/move.h'
+Lines executed:66.67% of 6
+No branches
+Calls executed:66.67% of 3
+
+File '/usr/include/c++/14/initializer_list'
+Lines executed:100.00% of 6
+No branches
+Calls executed:100.00% of 16
+
+File '/usr/include/c++/14/bits/basic_string.h'
+Lines executed:86.36% of 22
+Branches executed:66.67% of 12
+Taken at least once:33.33% of 12
+Calls executed:66.67% of 45
+
+File '/usr/include/c++/14/bits/allocator.h'
+Lines executed:0.00% of 2
+No branches
+Calls executed:0.00% of 4
+
+File '/usr/include/c++/14/iomanip'
+Lines executed:100.00% of 4
+No branches
+No calls
+
+File '/usr/include/c++/14/bits/basic_string.tcc'
+Lines executed:90.00% of 10
+Branches executed:100.00% of 4
+Taken at least once:50.00% of 4
+Calls executed:93.33% of 15
+
+File '/usr/include/c++/14/bits/charconv.h'
+Lines executed:100.00% of 26
+Branches executed:100.00% of 14
+Taken at least once:92.86% of 14
+Calls executed:100.00% of 21
+
+File '/mnt/data/task003/experiments/flight_command_safety/include/fc_safety.h'
+Lines executed:100.00% of 1
+No branches
+Calls executed:100.00% of 33
+
+File '/usr/include/c++/14/limits'
+Lines executed:0.00% of 1
+No branches
+No calls
+
+File '/usr/include/c++/14/bits/ios_base.h'
+Lines executed:100.00% of 18
+No branches
+Calls executed:100.00% of 26
+
+File '/usr/include/c++/14/type_traits'
+Lines executed:100.00% of 1
+No branches
+No calls
+
+File '/usr/include/c++/14/bits/char_traits.h'
+Lines executed:0.00% of 4
+Branches executed:0.00% of 6
+Taken at least once:0.00% of 6
+No calls
+
+Creating 'test_fc.gcov.json.gz'
+Lines executed:93.41% of 258
+
+STDERR
+
+EXIT 0
+COMMAND ["/usr/bin/gcov", "-b", "-c", "--json-format", "-o", "/mnt/data/task003/experiments/flight_command_safety/evidence/local/host_c3zaow6l/gp_protocol.o", "/mnt/data/task003/experiments/gamepad_input/src/gp_protocol.cpp"]
+STDOUT
+File '/mnt/data/task003/experiments/gamepad_input/src/gp_protocol.cpp'
+Lines executed:52.63% of 57
+Branches executed:60.66% of 122
+Taken at least once:46.72% of 122
+Calls executed:48.45% of 161
+
+Creating 'gp_protocol.gcov.json.gz'
+Lines executed:52.63% of 57
+
+STDERR
+
+EXIT 0
+COVERAGE
+{
+  "fc_safety.cpp": {
+    "lines_executed": 91,
+    "lines_total": 91,
+    "branch_edges_taken": 255,
+    "branch_edges_total": 312
+  },
+  "fc_safety.h": {
+    "lines_executed": 1,
+    "lines_total": 1,
+    "branch_edges_taken": 0,
+    "branch_edges_total": 0
+  },
+  "gp_protocol.cpp": {
+    "lines_executed": 30,
+    "lines_total": 57,
+    "branch_edges_taken": 57,
+    "branch_edges_total": 122
+  },
+  "test_fc.cpp": {
+    "lines_executed": 124,
+    "lines_total": 124,
+    "branch_edges_taken": 570,
+    "branch_edges_total": 1039
+  }
+}
+C3 HOST BUILD / LOG / COVERAGE PASS; host logic only
