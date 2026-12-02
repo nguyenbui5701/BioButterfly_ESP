@@ -1,0 +1,31 @@
+{
+  "receipt": "GP002-G3-SAME-SESSION-7349703381",
+  "status": "ISSUED_CONDITIONAL_NOT_RUN",
+  "max_attempts": 1,
+  "consumed": 0,
+  "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349703381",
+  "reviewed_head": "f9a67283054b132dcc89573273adfc1b122ca7aa",
+  "main": "59353e0df086754354508356a69beb6681ed0656",
+  "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+  "session": "DAAE6FAF",
+  "owner_go": "Explicit current Owner GO for Section14 continuation, local BENCH_OK mandatory",
+  "runner": {
+    "name": "gp002_g3_same_session_release.py",
+    "bytes": 30841,
+    "sha256": "b12c7b3cfb6225a934c3aa5896c00870d1b0c70cad5f695ca23dc452a5e0e891",
+    "held_sha256": "e8edf169d248f637702b27889dbef97fdcd7101014115acd824afffba8d2cdba",
+    "changes": [
+      "line21 SA_APPROVAL=None -> exact SA permalink",
+      "line23 RECEIPT=GP002-G3-SAME-SESSION -> GP002-G3-SAME-SESSION-7349703381"
+    ],
+    "tests": "syntax PASS; exact 2-line diff; R1/R2 pin and receipt guard 18/18 (original maps from receipt); prior original write-log hash 2/2; R2 tamper negative; actual R2 common live payloads 44/44; held state fixtures 4/4; boundary fixtures 3/3; mocked one-use existing-directory guard PASS; SA binding PASS. No actual Windows/COM or physical G3 execution.",
+    "delivery": "private chat only; no raw/hash pins published"
+  },
+  "activation": "Owner BENCH_OK confirms same continuously powered USB-only boards, COM5 TX/COM3 RX, no resets, antenna, willingness to proceed; prior evidence guard; exclusive local directory and consumed marker before port opening",
+  "passive": "one open per port 115200 8N1 DTR/RTS false, three-second passive observation, seq>175 clock/counter continuity and >=3 exact common OK flags3 live payloads",
+  "action": "READY each, 120s confirmation, 30s search, >=1s matched state, all four axes both directions/neutral, six individual buttons and combo",
+  "capture": "pre summaries incl historical overflow; RX then TX capture; normal11s, pause2.5s, resume3s, end TX/drain/end RX, post status and dump; final offline reconciliation required",
+  "remaining_flash_writes": 0,
+  "forbidden": "no reset/info/start/calibration/flash/read_flash/rebuild/reprovision/restore/retry or actuator/PCB/2S",
+  "final": "GP-IF-001 and SA Final Review pending real evidence, no claim of final PASS"
+}

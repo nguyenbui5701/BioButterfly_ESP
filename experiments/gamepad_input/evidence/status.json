@@ -167,7 +167,7 @@
       }
     },
     "G2": {
-      "status": "RUNTIME_PASS_RAW_RECOVERY_AND_EXISTING_GUARD_LOGS_RECONCILED",
+      "status": "SA_RUNTIME_PASS_DOCUMENTARY_RETAINED_SECTION14",
       "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
       "writes": 2,
       "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
@@ -592,7 +592,7 @@
       }
     },
     "G3": {
-      "status": "R2_CALIBRATION_PASS_4_OF_4_LINK_OBSERVED_PHYSICAL_LX_STOP",
+      "status": "SAME_SESSION_CONTINUATION_GO_CONDITIONAL_NOT_RUN",
       "first_attempt": {
         "session": "E8CA3531",
         "distance_m": 0.5,
@@ -804,8 +804,8 @@
         }
       },
       "continuation": {
-        "status": "HELD_IMPLEMENTED_OFFLINE_PENDING_SA",
-        "owner_go": "Explicit Owner request TRIỂN KHAI PHẦN BẠN ĐỀ XUẤT",
+        "status": "RELEASED_CONDITIONAL_ONE_USE_NOT_RUN",
+        "owner_go": "Explicit current Owner GO for Section14 continuation, local BENCH_OK mandatory",
         "session": "DAAE6FAF",
         "prior_r2_consumed": true,
         "sa_request": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349473656",
@@ -820,7 +820,28 @@
         "action_timeout_seconds": 30,
         "ready_timeout_seconds": 120,
         "held_seconds_min": 1,
-        "remaining_flash_writes": 0
+        "remaining_flash_writes": 0,
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349703381",
+        "reviewed_head": "f9a67283054b132dcc89573273adfc1b122ca7aa",
+        "main": "59353e0df086754354508356a69beb6681ed0656",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "receipt": "GP002-G3-SAME-SESSION-7349703381",
+        "max_attempts": 1,
+        "consumed": 0,
+        "session_currently_active": "UNKNOWN_PASSIVE_ADMISSION_REQUIRED",
+        "released_runner": {
+          "name": "gp002_g3_same_session_release.py",
+          "bytes": 30841,
+          "sha256": "b12c7b3cfb6225a934c3aa5896c00870d1b0c70cad5f695ca23dc452a5e0e891",
+          "held_sha256": "e8edf169d248f637702b27889dbef97fdcd7101014115acd824afffba8d2cdba",
+          "changes": [
+            "line21 SA_APPROVAL=None -> exact SA permalink",
+            "line23 RECEIPT=GP002-G3-SAME-SESSION -> GP002-G3-SAME-SESSION-7349703381"
+          ],
+          "tests": "syntax PASS; exact 2-line diff; R1/R2 pin and receipt guard 18/18 (original maps from receipt); prior original write-log hash 2/2; R2 tamper negative; actual R2 common live payloads 44/44; held state fixtures 4/4; boundary fixtures 3/3; mocked one-use existing-directory guard PASS; SA binding PASS. No actual Windows/COM or physical G3 execution.",
+          "delivery": "private chat only; no raw/hash pins published"
+        },
+        "next": "Owner one local launch, passive active same-session gate first; STOP on failure; GP-IF-001 and final review after actual evidence. No retry."
       }
     }
   },
@@ -831,5 +852,5 @@
     "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
     "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
   ],
-  "latest_main": "ecbbe7ac0b2ed742238ae8cb01669944eb6bce38"
+  "latest_main": "59353e0df086754354508356a69beb6681ed0656"
 }
