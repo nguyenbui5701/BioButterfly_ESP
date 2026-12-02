@@ -1,6 +1,6 @@
 {
   "receipt_id": "GP002-CR002-RX-7347748160",
-  "status": "ISSUED_CONDITIONAL_NOT_YET_ELIGIBLE",
+  "status": "CONSUMED_ON_LAUNCH_CLOSED_NO_REUSE",
   "role": "RX",
   "owner_go": "Explicit current Owner GO recorded 2026-12-02",
   "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160",
@@ -26,8 +26,13 @@
   "command": "& 'C:\\Python\\Python310\\python.exe' 'D:\\PlatformIO\\packages\\tool-esptoolpy\\esptool.py' --chip esp32c3 --port COM3 --baud 115200 --before no_reset --after no_reset write_flash -z --flash_mode dio --flash_freq 40m --flash_size 4MB 0x0 .pio/build/gp_rx/bootloader.bin 0x10000 .pio/build/gp_rx/firmware.bin",
   "activation": "All 3/3 offline guards PASS, preserved images/config/backup/scoped reads, pinned reference/config verification, safe bench/identity/port/fresh ROM confirmation",
   "max_launches": 1,
-  "consumed": 0,
+  "consumed": 1,
   "consumption": "Local exclusive-create consumed marker immediately before launch; consumed even failure; no deletion/retry; remote record reconciled from real logs, not a remote hardware interlock.",
   "runner_sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
-  "prohibited": "No additional hardware reads, rebuild/pull, partition/OTA/NVS/SPIFFS write, erase-all, force, eFuse change, restore/reprovision/retry."
+  "prohibited": "No additional hardware reads, rebuild/pull, partition/OTA/NVS/SPIFFS write, erase-all, force, eFuse change, restore/reprovision/retry.",
+  "consumed_timestamp": "2026-12-02T21:11:49+0700",
+  "write_exit": 0,
+  "verified_images": 2,
+  "runtime": "PASS_EXACT_BANNER",
+  "reconciliation": "Owner uploaded consumed and write-pass marker plus complete esptool log; see G2_CR002_DEPLOYMENT_RECONCILIATION.md"
 }

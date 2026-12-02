@@ -167,10 +167,10 @@
       }
     },
     "G2": {
-      "status": "CR002_TX_RUNTIME_STOP_OWNER_REPORTED_PENDING_EXISTING_LOG_RECONCILIATION",
-      "authorization": "OWNER_GO_CONDITIONAL_ON_LOCAL_OFFLINE_GUARDS",
-      "writes": 0,
-      "manifest": "TX app-only; RX proposed bootloader+app only; retain actual 2MiB partition/OTA/data. SA and new Owner GO required. No writes.",
+      "status": "CR002_WRITES_PASS_RX_RUNTIME_PASS_TX_RUNTIME_STOP_RECONCILED",
+      "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
+      "writes": 2,
+      "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
       "installed_verification": {
         "source": "Owner pasted console; numeric exit codes not supplied",
         "tx": {
@@ -423,7 +423,7 @@
         }
       },
       "proposed_deployment": {
-        "status": "STOP_TX_RUNTIME_REPORTED",
+        "status": "BOTH_WRITES_PASS_TX_RUNTIME_STOP",
         "tx": {
           "images": 1,
           "range": "[0x10000,0xCE000)",
@@ -444,8 +444,8 @@
           }
         },
         "preconditions": "Local offline image_info/header/checksum/target and hash/size verification; prior security/USB conditions and preserved original read/old apps; SA then explicit Owner risk acceptance and GO.",
-        "authorized_writes": 0,
-        "consumed_writes": 0
+        "authorized_writes": 2,
+        "consumed_writes": 2
       },
       "cr002": {
         "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160",
@@ -459,8 +459,8 @@
         ],
         "receipts_issued": 2,
         "eligible_launches_now": 0,
-        "consumed": 0,
-        "offline_guards": "NOT_RUN_OWNER_FROZEN_CHECKOUT_REQUIRED",
+        "consumed": 2,
+        "offline_guards": "OWNER_RUNNER_PASS_RECEIPT_RECONCILED_RAW_GUARD_AND_IMAGE_INFO_LOGS_NOT_SUPPLIED",
         "runner": {
           "name": "g2_cr002_fast_track.py",
           "sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
@@ -474,7 +474,7 @@
           "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
           "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
         },
-        "next": "STOP; reconcile existing logs and seek SA targeted runtime observation recovery",
+        "next": "Await SA focused one-shot TX runtime observation disposition; no reflash, no reset or repeat runtime until approved; G3 blocked",
         "runtime_stop": {
           "phase": "tx-runtime",
           "reason": "tx exact runtime banner absent or fault observed",
@@ -485,7 +485,78 @@
           "inference": "If exact issued runner used unchanged, reaching tx-runtime requires existing tx_write_pass marker and TX launch requires prior RX runtime pass. Do not promote any write/guard/runtime until actual receipts/logs reconciled.",
           "runner_sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
           "runner_limitation": "Serial 115200, timeout .25s, sends info once after 1.5s, decodes each readline with replacement and searches each chunk independently; split response could fail exact match, but actual corrupt characters not explained by chunking alone. No root cause confirmed.",
-          "next": "Preserve STOP and all consumed markers, collect existing local logs offline. Request SA targeted TX runtime observation recovery only; no flash retry, no rebuild, no reset/repeat runtime/G3 without disposition."
+          "next": "Preserve STOP and all consumed markers, collect existing local logs offline. Request SA targeted TX runtime observation recovery only; no flash retry, no rebuild, no reset/repeat runtime/G3 without disposition.",
+          "reconciled": {
+            "source": "runtime_stop_evidence.txt plus rx_write.log and tx_write.log, all read directly",
+            "tx_runtime_listed_bytes": 80763,
+            "exact_banner_occurrences": 0,
+            "identical_corrupt_lines": 5040,
+            "tail": "ROLE=1ROLE=TXROLE=d=2650480ce7449c sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
+            "raw_serial": "not supplied, prior replacement decoding and PowerShell transcoding irreversible",
+            "cause": "UNCONFIRMED; not solely line fragmentation",
+            "original_stop_preserved": true
+          }
+        },
+        "deployment_reconciliation": {
+          "status": "PASS_DOCUMENTARY",
+          "guard": {
+            "hash_size": "3/3 reported in marker",
+            "image_info": "3/3 reported in marker",
+            "structure_elf_config_preservation_bench": "reported PASS",
+            "manifest": "3/3 matches pinned hashes",
+            "raw_guard_logs": "not supplied, filenames listed only"
+          },
+          "rx": {
+            "receipt": "GP002-CR002-RX-7347748160",
+            "consumed_on_launch": true,
+            "timestamp": "2026-12-02T21:11:49+0700",
+            "tool": "4.5.1",
+            "port": "COM3",
+            "identity": "private MAC matches prior evidence",
+            "write_exit": 0,
+            "verified_images": 2,
+            "ranges_inclusive": [
+              [
+                0,
+                16383
+              ],
+              [
+                65536,
+                819199
+              ]
+            ],
+            "image_bytes": [
+              12464,
+              750336
+            ],
+            "runtime": "PASS_EXACT_BANNER",
+            "ready": 1,
+            "channel_ok": 1,
+            "encrypted": 1,
+            "axes": 4,
+            "buttons": 6
+          },
+          "tx": {
+            "receipt": "GP002-CR002-TX-7347748160",
+            "consumed_on_launch": true,
+            "timestamp": "2026-12-02T21:12:45+0700",
+            "tool": "4.8.1",
+            "port": "COM5",
+            "identity": "private MAC matches prior evidence",
+            "write_exit": 0,
+            "verified_images": 1,
+            "ranges_inclusive": [
+              [
+                65536,
+                843775
+              ]
+            ],
+            "image_bytes": [
+              777856
+            ],
+            "runtime": "STOP_NO_EXACT_BANNER"
+          },
+          "limits": "Original three uploaded files read in full; raw serial bytes unavailable; no independent firmware binary rehash, hardware execution, post-write readback or proof of unchanged data outside reported erase intervals. Original full G1 logs still missing."
         }
       }
     },

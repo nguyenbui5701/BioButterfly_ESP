@@ -47,3 +47,7 @@ SA https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748
 
 ## CR002 TX runtime STOP
 Owner reports corrupted TX serial banner and runtime STOP; exact source/build/ready not established. No full guard/write/receipt/RX runtime logs retrieved. See G2_CR002_TX_RUNTIME_STOP.md. Preserve original STOP and consumed markers; no further launch/retry or G3. Request targeted SA disposition for offline log reconciliation and, only if required and approved, one bounded non-writing Serial observation. No firmware changes.
+
+
+## Actual deployment reconciliation
+Three Owner files reviewed in full: both write logs exit0, exact reported scopes and byte counts, verify 3/3; both receipts consumed 2/2, zero remaining. Guard PASS marker matches manifest 3/3; detailed guard/image_info and full G1 logs missing. RX exact runtime PASS. TX runtime STOP; 5040 identical corrupt lines, zero exact banners. Original STOP retained. See G2_CR002_DEPLOYMENT_RECONCILIATION.md. Await SA focused TX-only runtime observation disposition; no new hardware operation or G3.
