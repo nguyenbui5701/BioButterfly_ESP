@@ -167,10 +167,10 @@
       }
     },
     "G2": {
-      "status": "CR001_BOTH_OTA_SELECTION_PASS_RX_BOOT_CHAIN_PENDING",
+      "status": "CR001_RX_OLD_APP_RUNTIME_PASS_BOOTLOADER_INSPECTION_PENDING",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "Both OTA metadata select app0 under pinned policy; actual capacities fit; RX boot-chain compatibility evidence still pending, no write admission",
+      "manifest": "Both OTA selections and capacities compatible; old RX application ready, same IDF; actual bootloader inspection pending before consolidated G2 review. No writes.",
       "installed_verification": {
         "source": "Owner pasted console; numeric exit codes not supplied",
         "tx": {
@@ -306,7 +306,7 @@
           "consumed": 1
         },
         "conditional_reads": "Actual table-declared OTA <=0x2000 if necessary; bounded bootloader [0,0x8000) if needed after overlap check; Section 10 conditions",
-        "g2_review": "PENDING_RX_BOOT_CHAIN_EVIDENCE_ONLY_AND_EXISTING_G1_LOGS_IF_AVAILABLE",
+        "g2_review": "PENDING_ONE_BOUNDED_RX_BOOTLOADER_INSPECTION",
         "record": "evidence/G2_CR001_ADMISSION.md",
         "rx_ota": {
           "status": "OFFLINE_PASS_METADATA_SELECTS_APP0_UNDER_PINNED_POLICY",
@@ -345,7 +345,30 @@
         },
         "boot_evidence": {
           "prior_task001": "RF3_original_capture.log and RF4/RX_raw.log show RX ROLE ready and SDK v4.4.7-dirty; host_console.sanitized.log confirms RX application banners, not actual bootloader version or loaded offset.",
-          "current": "Normal boot observation required if no existing sufficient boot log; bounded bootloader read only if necessary under Section 10; not yet run."
+          "current": {
+            "status": "OLD_APP_INFO_PASS_BOOT_CHAIN_INSUFFICIENT",
+            "source": "Owner pasted application serial excerpt 2026-12-02",
+            "role": "RX",
+            "ready": 1,
+            "build": "1076bfbc9fb20f05560339d9010205ac4b130207",
+            "sdk": "v4.4.7-dirty",
+            "channel_ok": 1,
+            "encrypted": 1,
+            "command_reject": "one run per boot",
+            "reset_observed": "NOT_PROVEN_BY_EXCERPT",
+            "bootloader_version": "NOT_EXPOSED",
+            "loaded_app_offset": "NOT_EXPOSED",
+            "header_security_mode": "NOT_EXPOSED",
+            "qualification": "Confirms working old application; not proof of actual fresh reset or new image boot compatibility."
+          }
+        },
+        "rx_bootloader_read": {
+          "status": "AUTHORIZED_NECESSARY_NOT_RUN",
+          "offset": "0x0",
+          "length": "0x8000",
+          "attempts_max": 1,
+          "consumed": 0,
+          "justification": "Normal application serial output insufficient under Section 10; prior bootloader mismatch remains. Actual validated partition first data at 0x9000; no app/data overlap. Read ends at table start 0x8000."
         }
       }
     },

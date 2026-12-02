@@ -31,3 +31,7 @@ See G2_CR001_OFFLINE_LAYOUT.md. Independently read Owner binary files, exact len
 
 ## CR001 RX OTA offline checkpoint
 RX one OTA read consumed 1/1, exit0, received 8192-byte file; independently computed SHA matches previous TX OTA/approved boot_app0 manifest, no separate owner RX hash. CRC 2/2 match, seq1 wins over zero; under pinned IDF policy selects sole ota_0 at 0x10000. Both actual slots have sufficient capacity. See G2_CR001_RX_OTA_ANALYSIS.md. Remaining RX boot-chain evidence: prior working app SDK v4.4.7-dirty observed, actual bootloader mismatch/version/config not resolved. Normal boot observation preferred; one bounded bootloader read only if necessary under Section 10. No additional partition or OTA read, no build, no write. G2 consolidated review pending boot evidence; original G1 logs remain missing, no rerun.
+
+
+## RX application boot observation
+Owner serial excerpt confirms existing TASK001 RX ready=1, build 1076bfbc9fb20f05560339d9010205ac4b130207, SDK v4.4.7-dirty, channel_ok=1, encrypted=1. Fresh reset, actual bootloader version/header/security and selected application offset not shown. Prior bootloader mismatch unresolved. See G2_CR001_RX_BOOT_OBSERVATION.md. One bounded read [0,0x8000) now justified under Section 10, no overlap with actual table/data/app. No other reads, no repeat tests or write authorization. Final combined G2 review pending offline inspection.
