@@ -167,7 +167,7 @@
       }
     },
     "G2": {
-      "status": "TX_RUNTIME_RECOVERY_PASS_OWNER_CONSOLE_REPORTED_RAW_RECONCILIATION_PENDING",
+      "status": "SA_RUNTIME_RECOVERY_DOCUMENTARY_PASS_RETAINED",
       "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
       "writes": 2,
       "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
@@ -474,7 +474,7 @@
           "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
           "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
         },
-        "next": "G3-only Owner explicitly authorized one new calibration attempt after reported failed movement procedure; no second G2 observation, no info, no reset or flash",
+        "next": "G3-only R2; no remaining write or G2 observation",
         "runtime_stop": {
           "phase": "tx-runtime",
           "reason": "tx exact runtime banner absent or fault observed",
@@ -564,7 +564,7 @@
           "main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044",
           "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
           "receipt": "GP002-TX-SERIAL-7348488427",
-          "status": "CONSUMED_OWNER_REPORTED_EXACT_PASS",
+          "status": "CONSUMED_DOCUMENTARY_PASS_RETAINED_BY_SA_SECTION13",
           "attempts_max": 1,
           "consumed": 1,
           "port": "COM5",
@@ -587,12 +587,12 @@
           },
           "remaining_flash_writes": 0,
           "reported_exact_banner": "ROLE=TX GP_INPUT_V1 ready=1 build=26505f1257cdd552a0bbcb717e370e480ce7449c sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
-          "raw_receipt": "not yet uploaded; local R1 runner requires prior receipt/raw prefix hash and exact banner, event and inventory reconciliation before port open"
+          "raw_receipt": "original raw recovery remains offline at Owner; R2 prior guard verifies and packages existing files without second observation"
         }
       }
     },
     "G3": {
-      "status": "R1_CALIBRATION_STOP_CENTER_LX_AT_UPPER_RAIL",
+      "status": "SA_OWNER_R2_GO_ONE_ATTEMPT_NOT_RUN",
       "first_attempt": {
         "session": "E8CA3531",
         "distance_m": 0.5,
@@ -694,7 +694,51 @@
           "remaining_flash_writes": 0
         }
       },
-      "next": "STOP R1 preserved; request explicit narrow R2 disposition with operator-confirmed neutral before center, display and check center before sweep, no second G2 info/flash/reset; no automatic retry."
+      "next": "STOP R1 preserved; request explicit narrow R2 disposition with operator-confirmed neutral before center, display and check center before sweep, no second G2 info/flash/reset; no automatic retry.",
+      "r2": {
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349116248",
+        "reviewed_head": "d4e906bd4a99312437b214bf543286122cdde1a4",
+        "main": "ecbbe7ac0b2ed742238ae8cb01669944eb6bce38",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner GO for one R2 calibration attempt",
+        "receipt": "GP002-G3-R2-7349116248",
+        "status": "AUTHORIZED_NOT_RUN",
+        "max_attempts": 1,
+        "consumed": 0,
+        "runner": {
+          "name": "gp002_g3_calibration_r2.py",
+          "sha256": "6c8a95080be7781adb7cd2467e07c893ff2361aa2f122fdc1956662c18bb5c9c",
+          "bytes": 27181,
+          "delivery": "private conversation download, contains private R1 hash pins; not committed",
+          "validation": "syntax PASS; actual R1 archive guard and tamper rejection; 22 mocked calibration flow cases, 3 malformed center response cases; no Windows/COM execution"
+        },
+        "center": {
+          "reference": [
+            1946,
+            1913,
+            1925,
+            1902
+          ],
+          "limits": [
+            200,
+            3895
+          ],
+          "max_deviation": 400,
+          "confirmations": [
+            "CENTER_OK",
+            "SWEEP_GO"
+          ],
+          "hands_off_seconds_before_sampling": 3,
+          "sweep_seconds_per_stick": 10,
+          "release_seconds": 3,
+          "min_span_each_side": 200
+        },
+        "prior_guard": "original write receipts/STOP hashes, exact G2 raw prefix, no-start commands and prior recovery manifest, uploaded R1 exact 8 file identities plus 7/7 internal manifest and raw event coverage",
+        "on_invalid": "STOP before sweep/finish/start; LX anomaly focused AI-HW GPIO34 and mechanical return diagnosis",
+        "g3": "unchanged Section7 acceptance after calibration PASS, no interim review",
+        "remaining_flash_writes": 0,
+        "info_count": 0
+      }
     }
   },
   "task001_changes": 0,
@@ -704,5 +748,5 @@
     "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
     "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
   ],
-  "latest_main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044"
+  "latest_main": "ecbbe7ac0b2ed742238ae8cb01669944eb6bce38"
 }

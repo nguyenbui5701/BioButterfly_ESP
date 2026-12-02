@@ -1,0 +1,44 @@
+{
+  "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349116248",
+  "reviewed_head": "d4e906bd4a99312437b214bf543286122cdde1a4",
+  "main": "ecbbe7ac0b2ed742238ae8cb01669944eb6bce38",
+  "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+  "owner_go": "Explicit current Owner GO for one R2 calibration attempt",
+  "receipt": "GP002-G3-R2-7349116248",
+  "status": "AUTHORIZED_NOT_RUN",
+  "max_attempts": 1,
+  "consumed": 0,
+  "runner": {
+    "name": "gp002_g3_calibration_r2.py",
+    "sha256": "6c8a95080be7781adb7cd2467e07c893ff2361aa2f122fdc1956662c18bb5c9c",
+    "bytes": 27181,
+    "delivery": "private conversation download, contains private R1 hash pins; not committed",
+    "validation": "syntax PASS; actual R1 archive guard and tamper rejection; 22 mocked calibration flow cases, 3 malformed center response cases; no Windows/COM execution"
+  },
+  "center": {
+    "reference": [
+      1946,
+      1913,
+      1925,
+      1902
+    ],
+    "limits": [
+      200,
+      3895
+    ],
+    "max_deviation": 400,
+    "confirmations": [
+      "CENTER_OK",
+      "SWEEP_GO"
+    ],
+    "hands_off_seconds_before_sampling": 3,
+    "sweep_seconds_per_stick": 10,
+    "release_seconds": 3,
+    "min_span_each_side": 200
+  },
+  "prior_guard": "original write receipts/STOP hashes, exact G2 raw prefix, no-start commands and prior recovery manifest, uploaded R1 exact 8 file identities plus 7/7 internal manifest and raw event coverage",
+  "on_invalid": "STOP before sweep/finish/start; LX anomaly focused AI-HW GPIO34 and mechanical return diagnosis",
+  "g3": "unchanged Section7 acceptance after calibration PASS, no interim review",
+  "remaining_flash_writes": 0,
+  "info_count": 0
+}
