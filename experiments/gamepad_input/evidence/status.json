@@ -592,7 +592,7 @@
       }
     },
     "G3": {
-      "status": "CONTINUATION_STOP_OWNER_REPORTED_RX_POWER_INTERRUPTED",
+      "status": "CONTINUATION_STOP_RAW_RECONCILED_RX_POWER_INTERRUPTED",
       "first_attempt": {
         "session": "E8CA3531",
         "distance_m": 0.5,
@@ -804,7 +804,7 @@
         }
       },
       "continuation": {
-        "status": "CONSUMED_STOP_OWNER_REPORTED_PENDING_RAW",
+        "status": "CONSUMED_STOP_RAW_RECONCILED",
         "owner_go": "Explicit current Owner GO for Section14 continuation, local BENCH_OK mandatory",
         "session": "DAAE6FAF",
         "prior_r2_consumed": true,
@@ -846,7 +846,29 @@
           "source": "Owner conversation: RX USB unplugged/reconnected before subsequent run; BENCH_OK, distance 0.5m, STOP: tx invalid leading boundary fragment",
           "scope": "passive admission STOP; no commands expected by runner flow, raw/result/receipt not yet independently inspected",
           "cause": "leading fragment rejected by conservative parser; exact bytes and root cause unknown; separate known RX power continuity failure invalidates Section14 eligibility",
-          "next": "retrieve existing continuation ZIP offline only; SA disposition required for fresh G3-only session after controlled normal boot and RAM recalibration; no new flash, G2 rerun or automatic retry"
+          "next": "retrieve existing continuation ZIP offline only; SA disposition required for fresh G3-only session after controlled normal boot and RAM recalibration; no new flash, G2 rerun or automatic retry",
+          "reconciled": {
+            "archive": "G3_SAME_SESSION_EVIDENCE_PRIVATE.zip",
+            "manifest_integrity": "7/7",
+            "prior_r2_receipt_hash_match": "10/10 independently compared with earlier uploaded R2 archive",
+            "receipt": "exact ID/session/build/SA matches",
+            "tx_raw_bytes": 260,
+            "rx_raw_bytes": 0,
+            "tx_raw_pattern": "26 identical complete LF-terminated fragments, each que=11258",
+            "tx_event_coverage": "one receive event offset0 length260",
+            "open_attempts": {
+              "tx": 1,
+              "rx": 1
+            },
+            "commands": {
+              "tx": [],
+              "rx": []
+            },
+            "close_time_from_tx_open_attempt_s": 0.078,
+            "passive_window_completed": false,
+            "conclusion": "first fragment rejected correctly by frozen boundary parser; repeated identical fragments cannot be admitted as a single initial suffix; may be truncated ack_unique field but no actual ACK count or session proven. Root cause unknown. RX empty capture not proof of RX fault. Owner-reported RX power interruption independently invalidates same-session continuation.",
+            "remaining_writes": 0
+          }
         }
       }
     }
