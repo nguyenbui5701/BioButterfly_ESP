@@ -1,0 +1,17 @@
+# TASK-002 portable C++ host test, 2026-12-01
+# Actual run on Linux, not PlatformIO Unity or target firmware.
+# Code source commit d86c2a02792fecaa45440ca22392121641a69ae8; local copy git blob matches remote 5/5.
+include/gp_input.h 4a17f4c3506cd2861667cf5006c0c58c4aad6a88
+include/gp_protocol.h 5790b6d8ac7d491854e6dde23ba9ff3189390db1
+src/gp_input.cpp ef72b0d78b5d28d057069a56b4601433b22bafd5
+src/gp_protocol.cpp 722400d7c10c090066aa4107857bd64334ec20c8
+test/test_host/test_main.cpp 0a401d85358840205ae5bc9aab33c07f75ea7719
+g++ (Debian 14.2.0-19) 14.2.0
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g -Iinclude src/gp_protocol.cpp src/gp_input.cpp test/test_host/test_main.cpp -o /tmp/gp_host_test
+/tmp/gp_host_test
+PASS wire golden, endian, signed range, counts, flags, reserved, invalid peer/session/kind/length
+PASS valid-only freshness, stale zeros, sequence, ACK matching, timeout, clock wrap
+PASS median5, explicit calibration, asymmetric scaling, deadzone, clamp, inversion, debounce
+GP HOST TESTS PASS
+# Exit status 0. Three host test groups; no sanitizer finding in observed output.
+# Target runtime modules not included in this host test.

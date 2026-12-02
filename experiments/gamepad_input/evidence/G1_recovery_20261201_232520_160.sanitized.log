@@ -1,0 +1,205 @@
+26505f1257cdd552a0bbcb717e370e480ce7449c
+===== PACKAGES native =====
+Resolving native dependencies...
+Platform native @ 1.2.1 (required: native @ 1.2.1)
+├── framework-arduinoespressif32 @ 3.20017.0 (required: platformio/framework-arduinoespressif32)
+├── tool-esptoolpy @ 1.40501.0 (required: platformio/tool-esptoolpy)
+├── tool-mkfatfs @ 2.0.1 (required: platformio/tool-mkfatfs)
+├── tool-mklittlefs @ 1.203.210628 (required: platformio/tool-mklittlefs)
+├── tool-mkspiffs @ 2.230.0 (required: platformio/tool-mkspiffs)
+├── tool-scons @ 4.40801.0 (required: platformio/tool-scons)
+├── toolchain-riscv32-esp @ 8.4.0+2021r2-patch5 (required: espressif/toolchain-riscv32-esp)
+└── toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5 (required: espressif/toolchain-xtensa-esp32)
+
+Libraries
+└── Unity @ 2.6.0 (required: throwtheswitch/Unity @ 2.6.0)
+EXIT=0
+===== PACKAGES gp_tx =====
+Resolving gp_tx dependencies...
+Platform espressif32 @ 6.9.0 (required: espressif32 @ 6.9.0)
+├── framework-arduinoespressif32 @ 3.20017.0 (required: platformio/framework-arduinoespressif32 @ 3.20017.0)
+├── tool-esptoolpy @ 1.40501.0 (required: platformio/tool-esptoolpy @ ~1.40501.0)
+├── tool-mkfatfs @ 2.0.1 (required: platformio/tool-mkfatfs @ ~2.0.0)
+├── tool-mklittlefs @ 1.203.210628 (required: platformio/tool-mklittlefs @ ~1.203.0)
+├── tool-mkspiffs @ 2.230.0 (required: platformio/tool-mkspiffs @ ~2.230.0)
+├── toolchain-riscv32-esp @ 8.4.0+2021r2-patch5 (required: espressif/toolchain-riscv32-esp @ 8.4.0+2021r2-patch5)
+└── toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5 (required: espressif/toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5)
+
+EXIT=0
+===== PACKAGES gp_rx =====
+Resolving gp_rx dependencies...
+Platform espressif32 @ 6.9.0 (required: espressif32 @ 6.9.0)
+├── framework-arduinoespressif32 @ 3.20017.0 (required: platformio/framework-arduinoespressif32 @ 3.20017.0)
+├── tool-esptoolpy @ 1.40501.0 (required: platformio/tool-esptoolpy @ ~1.40501.0)
+├── tool-mkfatfs @ 2.0.1 (required: platformio/tool-mkfatfs @ ~2.0.0)
+├── tool-mklittlefs @ 1.203.210628 (required: platformio/tool-mklittlefs @ ~1.203.0)
+├── tool-mkspiffs @ 2.230.0 (required: platformio/tool-mkspiffs @ ~2.230.0)
+└── toolchain-riscv32-esp @ 8.4.0+2021r2-patch5 (required: espressif/toolchain-riscv32-esp @ 8.4.0+2021r2-patch5)
+
+EXIT=0
+===== COMPARE tx =====
+
+
+Algorithm : SHA256
+Hash      : 5A0C5149B85D60A18CAAEFFECB74F51A2E9D4ACC0E9CBDAFA05386E4D12B78EB
+Path      : <REPO>\experiments\espnow_link\.pio\build\link_tx\firmware.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 0B8CF4E177A4B5CBA274F573BCC85FE5B7A87BE27EDB632E87979D6B08C1FFFD
+Path      : <REPO>\experiments\gamepad_input\.pio\build\gp_tx\firmware.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1
+Path      : <REPO>\experiments\espnow_link\.pio\build\link_tx\partitions.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1
+Path      : <REPO>\experiments\gamepad_input\.pio\build\gp_tx\partitions.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 3D234A7471F67B013686DABD4DEE7C1FA915C9928463616A94BC9297ACF1ABF8
+Path      : <REPO>\experiments\espnow_link\.pio\build\link_tx\bootloader.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 3D234A7471F67B013686DABD4DEE7C1FA915C9928463616A94BC9297ACF1ABF8
+Path      : <REPO>\experiments\gamepad_input\.pio\build\gp_tx\bootloader.bin
+
+
+
+===== NEW PARTITION TABLE tx =====
+python : Parsing binary partition input...
+At line:42 char:13
++             python $gen "$new/partitions.bin"
++             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Parsing binary partition input...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Verifying table...
+# ESP-IDF Partition Table
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0x9000,20K,
+otadata,data,ota,0xe000,8K,
+app0,app,ota_0,0x10000,1280K,
+app1,app,ota_1,0x150000,1280K,
+spiffs,data,spiffs,0x290000,1408K,
+coredump,data,coredump,0x3f0000,64K,
+===== OLD PARTITION TABLE tx =====
+python : Parsing binary partition input...
+At line:45 char:17
++                 python $gen "$old/partitions.bin"
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Parsing binary partition input...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Verifying table...
+# ESP-IDF Partition Table
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0x9000,20K,
+otadata,data,ota,0xe000,8K,
+app0,app,ota_0,0x10000,1280K,
+app1,app,ota_1,0x150000,1280K,
+spiffs,data,spiffs,0x290000,1408K,
+coredump,data,coredump,0x3f0000,64K,
+===== COMPARE rx =====
+
+
+Algorithm : SHA256
+Hash      : D0FB330CC418D663B687FD7834A558E5DCC8C37323011D7BC66B04B20F73586B
+Path      : <REPO>\experiments\espnow_link\.pio\build\link_rx\firmware.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 9CA1F1B0ED8EF7588C90EC39AF612AAAC3434E5E8F90ADFDDDF2FDE7D21A9CF8
+Path      : <REPO>\experiments\gamepad_input\.pio\build\gp_rx\firmware.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1
+Path      : <REPO>\experiments\espnow_link\.pio\build\link_rx\partitions.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1
+Path      : <REPO>\experiments\gamepad_input\.pio\build\gp_rx\partitions.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 551199F81B3CC7D8DEE7F7EC71679C499780A94AED306C39FDA6351587918F01
+Path      : <REPO>\experiments\espnow_link\.pio\build\link_rx\bootloader.bin
+
+
+
+
+
+Algorithm : SHA256
+Hash      : 551199F81B3CC7D8DEE7F7EC71679C499780A94AED306C39FDA6351587918F01
+Path      : <REPO>\experiments\gamepad_input\.pio\build\gp_rx\bootloader.bin
+
+
+
+===== NEW PARTITION TABLE rx =====
+python : Parsing binary partition input...
+At line:42 char:13
++             python $gen "$new/partitions.bin"
++             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Parsing binary partition input...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Verifying table...
+# ESP-IDF Partition Table
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0x9000,20K,
+otadata,data,ota,0xe000,8K,
+app0,app,ota_0,0x10000,1280K,
+app1,app,ota_1,0x150000,1280K,
+spiffs,data,spiffs,0x290000,1408K,
+coredump,data,coredump,0x3f0000,64K,
+===== OLD PARTITION TABLE rx =====
+python : Parsing binary partition input...
+At line:45 char:17
++                 python $gen "$old/partitions.bin"
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Parsing binary partition input...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Verifying table...
+# ESP-IDF Partition Table
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0x9000,20K,
+otadata,data,ota,0xe000,8K,
+app0,app,ota_0,0x10000,1280K,
+app1,app,ota_1,0x150000,1280K,
+spiffs,data,spiffs,0x290000,1408K,
+coredump,data,coredump,0x3f0000,64K,

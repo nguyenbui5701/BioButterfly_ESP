@@ -1,0 +1,17 @@
+# Actual independent Linux host mock test, 2026-12-01
+# Candidate source 1a53a50c4bf0b21b35508fe0637a1d555f1e0a54; Arduino stub only, NOT target SDK, electrical measurement or hardware evidence.
+# Exact local source Git blobs:
+include/verified_map.h e2d4b724e3ede870ccd0c91b02dac4c8f4890fb6
+include/gp_board.h 0b520f61494f0d2bb154ffd02ee21ebec87147fd
+src/gp_board.cpp 2399cdd75c829a976bd6c0f3ab5dfa502b078872
+include/gp_protocol.h 5790b6d8ac7d491854e6dde23ba9ff3189390db1
+include/gp_input.h 4a17f4c3506cd2861667cf5006c0c58c4aad6a88
+src/gp_input.cpp ef72b0d78b5d28d057069a56b4601433b22bafd5
+test/board_mock/Arduino.h 0a98aff8dcda000b0fb7772fac2489497fa57e94
+test/board_mock/main.cpp f07ca176df36114723b5319b30de59ec2b5b43c2
+g++ (Debian 14.2.0-19) 14.2.0
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -DGP_TX=1 -DCONFIG_IDF_TARGET_ESP32=1 -Itest/board_mock -Iinclude src/gp_board.cpp src/gp_input.cpp test/board_mock/main.cpp -o /tmp/gp_r1_mock
+/tmp/gp_r1_mock
+PASS board adapter mock: input-only mapping, 12-bit/11dB configuration, median5, invalid ADC suppression, all 64 active-low bitmaps
+EXIT=0
+# No observed sanitizer finding. No physical or target PASS inferred.

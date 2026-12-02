@@ -1,0 +1,124 @@
+{
+  "receipt": "GP002-G3-FRESH-7350398519",
+  "status": "CONSUMED_STOP",
+  "consumed": 1,
+  "max_attempts": 1,
+  "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7350398519",
+  "reviewed_head": "ca9624aa484ee1eee3063dde88908373f631a8f4",
+  "main": "e029b46423fb9f5802e19fb55a3496a01d05dfc4",
+  "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+  "owner_go": "Explicit Owner GO for one fresh G3 and one controlled normal reset per board",
+  "old_session": "DAAE6FAF",
+  "old_session_status": "INVALIDATED_NO_REUSE",
+  "runner": {
+    "name": "gp002_g3_fresh_session.py",
+    "bytes": 45018,
+    "sha256": "31cea8647e45f796c78877c4e6f5e933abfdd3101690076160787df3ccee6ffa",
+    "base": "Section14 released collector and Section13 calibration functions",
+    "delivery": "private chat only, pins private evidence",
+    "validation": "Python compile PASS; 50 host checks including actual archive 26/26 R1/R2/continuation pins, old write hashes 2/2, tamper negative, split banners, zero summary all counters, pre-reset and boot framing, invalid postboot/download/duplicate commands, one-use guard, actual 44/44 historical payloads; synthetic 220/220 normal trace and held duration positive/negative. No full integrated Windows/COM/physical execution."
+  },
+  "receipt_consumption": "exclusive fresh directory and consumed.json before first TX open/reset",
+  "resets": {
+    "tx": "B2 inner-left red held during one EN press/release then release B2",
+    "rx": "RESET alone once, confirm same COM3 identity after CDC re-enumeration"
+  },
+  "readiness": "one info per role, 2s passive settling, <=10s info/labels, exact banner and zero session summary; separate new G3 boot admission, not G2 rerun",
+  "calibration": "CENTER_OK hands-off, guard [200,3895] and +/-400 reference, SWEEP_GO, left10s/right10s/release3s, one cal finish >=200 both sides",
+  "physical": "new random nonzero ID excluding known prior IDs, RX then TX start once, neutral common samples, READY 120s/30s hold >=1s, all directions/buttons/combination",
+  "capture": "pre summaries, RX then TX fresh capture, normal11s/pause2.5s/resume3s, end TX/0.25s drain/end RX, post status/dump, local trace check then offline reconciliation",
+  "remaining_flash_writes": 0,
+  "final": "GP-IF-001 and SA Final Review pending actual evidence; STOP on fail, no auto retry.",
+  "result": {
+    "archive": "G3_FRESH_SESSION_EVIDENCE_PRIVATE.zip",
+    "manifest": "12/12",
+    "prior_archive_hashes": "35/35 independently matched (recovery9/R1 8/R2 10/continuation8)",
+    "original_write_hashes": "2/2",
+    "runner_hash": "MATCH",
+    "raw_event_coverage": {
+      "tx": 97616,
+      "rx": 59747
+    },
+    "ordered_log_lines": {
+      "tx": 507,
+      "rx": 511
+    },
+    "incomplete_tail_bytes": {
+      "tx": 0,
+      "rx": 0
+    },
+    "readiness": "2/2 exact info/zero summary and RX label inventory; TX observed ROM boot; RX operator-attested normal reset/port identity",
+    "calibration": {
+      "centers": [
+        1946,
+        1913,
+        1924,
+        1904
+      ],
+      "low": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "high": [
+        4095,
+        4095,
+        4095,
+        4095
+      ],
+      "complete": 4
+    },
+    "session": "F27536F7",
+    "admission_matches": 14,
+    "physical_pass": [
+      "THA TAT CA seq563..583 6 samples/1s both device clocks and host"
+    ],
+    "stop": "physical action timeout: LX TRAI -- cac truc/nut con lai tha",
+    "commands": {
+      "tx": [
+        "info",
+        "status",
+        "cal center",
+        "cal finish",
+        "start F27536F7"
+      ],
+      "rx": [
+        "info",
+        "status",
+        "start F27536F7"
+      ]
+    },
+    "live": {
+      "tx_samples": 496,
+      "rx_ok_samples": 496,
+      "exact_common": 182,
+      "exact_payload_matches": 182,
+      "nonneutral_common": 0,
+      "tx_final_seq": 1983,
+      "tx_final_ack": 1980,
+      "rx_final_seq": 1984,
+      "rx_final_accepted": 1982,
+      "rx_final_rejected": 0,
+      "stale_events": 0
+    },
+    "lx_window": {
+      "host_start": 191.766,
+      "host_stop": 221.766,
+      "tx_samples": 150,
+      "rx_samples": 150,
+      "exact_common": 0,
+      "tx_seq_mod4": 3,
+      "rx_seq_mod4": 0,
+      "tx_axes_nonzero": 15,
+      "rx_axes_nonzero": 14,
+      "tx_lsw_samples": 115,
+      "rx_lsw_samples": 115,
+      "first_lsw_t": 195.875
+    },
+    "normal_trace": "NOT_RUN",
+    "end_sent": false,
+    "current_session": "UNKNOWN may remain active; no new commands/reset without SA disposition",
+    "remaining_flash_writes": 0
+  }
+}

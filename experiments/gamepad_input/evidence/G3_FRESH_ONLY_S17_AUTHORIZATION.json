@@ -1,0 +1,240 @@
+{
+  "receipt": "GP002-G3-FRESH-ONLY-7351635322",
+  "status": "CONSUMED_STOP_RAW_COMPLETE_RECONCILED",
+  "consumed": 1,
+  "max_attempts": 1,
+  "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7351635322",
+  "reviewed_head": "5282176f4ce75c8e386b78471cf7093a2b40f039",
+  "main": "92b8c398338d67c595975d5ae302ad17f371698a",
+  "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+  "owner_go": "Explicit current Owner GO for one fresh G3 execution and one normal reset each board",
+  "runner": {
+    "name": "gp002_g3_fresh_only_s17.py",
+    "bytes": 60819,
+    "sha256": "2ad21f8f7ca16530200cc4401213fa9f47f258564905216f66c64f95e0491529",
+    "base_sha256": "57050f9b16a2beaa4f1d30c7e93a52e43107c703168f409961b2f76b4d829e86",
+    "base_bytes": 60089,
+    "delivery": "Private conversation download; includes private evidence pins",
+    "audit": "53 existing top-level functions/classes identical by exact source-segment comparison; changed select_path/main, removed continue_session, added check_s16/new_session; constants/receipt/paths and prior preservation only. Capture and reset_and_readiness byte-identical function bodies; dormant original defensive CONTINUE parser branches retained, no reachable continuation launch.",
+    "validation": "Compile PASS; 23 focused changed-route/receipt/reset-boundary host checks PASS; no full rerun of S16 51 checks/280-slot fixture; no Windows/COM execution"
+  },
+  "path": "FRESH_ONLY",
+  "historical_sessions_excluded": [
+    "00000000",
+    "DAAE6FAF",
+    "E8CA3531",
+    "73477481",
+    "F27536F7"
+  ],
+  "prior_s16": "8 exact files pinned, actual manifest7/7; consumed STOP receipt and prior maps checked; original prior guards retained",
+  "output": "G3_FRESH_ONLY_S17_7351635322",
+  "archive": "G3_FRESH_ONLY_S17_EVIDENCE_PRIVATE.zip",
+  "remaining_flash_writes": 0,
+  "final": "Actual GP-IF-001 and SA Final Review pending Owner physical evidence",
+  "result": {
+    "archive": "G3_FRESH_ONLY_S17_EVIDENCE_PRIVATE.zip",
+    "archive_bytes": 235678,
+    "manifest": "46/46",
+    "historical_archive_pins": "56/56 independently matched",
+    "old_write_logs": "2/2 independently matched",
+    "other_original_standalone_pins": "9/11 original map entries not independently verified in this review; Owner preservation reported",
+    "runner_sha256_match": true,
+    "raw_bytes": {
+      "tx": 381591,
+      "rx": 317213
+    },
+    "parsed_lines": {
+      "tx": 2664,
+      "rx": 2620
+    },
+    "raw_event_coverage": "100% contiguous; zero incomplete tail; exact ordered logs and excluded events",
+    "expected_reset_excluded": {
+      "unclassified_pre_reset": 1128,
+      "rom": 10
+    },
+    "session": "8EBDE5FB",
+    "distance_m": 0.5,
+    "one_open_each": true,
+    "reset_evidence": "TX one ROM boot observed, RX operator-attested reset and same USB identity",
+    "runtime": "2/2 exact fresh banners and all-zero summaries",
+    "calibration": {
+      "centers": [
+        1947,
+        1914,
+        1924,
+        1903
+      ],
+      "low": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "high": [
+        4095,
+        4095,
+        4095,
+        4095
+      ],
+      "complete": 4
+    },
+    "physical": {
+      "actions": 31,
+      "pass": 31,
+      "admission_pass": true,
+      "overlap_s": [
+        1,
+        1.188
+      ],
+      "max_host_gap_ms": 204,
+      "max_device_gap_ms": 202,
+      "signs": {
+        "LX": 1,
+        "LY": -1,
+        "RX": 1,
+        "RY": -1
+      },
+      "exact_common_live": 474,
+      "exact_common_mismatches": 0,
+      "exact_common_nonneutral_or_button": 90
+    },
+    "normal": {
+      "first_seq": 8627,
+      "last_seq": 8907,
+      "slots": 281,
+      "tx_ms": 14000,
+      "ack": 281,
+      "rx_full_match": 281,
+      "joint": 281,
+      "ratio": 1,
+      "missing_slots": 0,
+      "rtt_ms": {
+        "min": 6,
+        "median": 9,
+        "p95_nearest_rank": 15,
+        "max": 23
+      },
+      "nonneutral_no_button": 51,
+      "button_only": 34,
+      "combo": 44,
+      "neutral": 152
+    },
+    "representative": {
+      "status": "4_OF_5_SUSTAINED",
+      "neutral": {
+        "first": 8627,
+        "last": 8705,
+        "tx_ms": 3900,
+        "rx_ms": 3902
+      },
+      "isolated_lx": {
+        "first": 8706,
+        "last": 8708,
+        "count": 3,
+        "tx_ms": 100,
+        "rx_ms": 104,
+        "status": "FAIL_1S",
+        "additional_coupled_lx_ly": 48
+      },
+      "b1": {
+        "first": 8778,
+        "last": 8810,
+        "count": 33,
+        "tx_ms": 1600,
+        "rx_ms": 1592
+      },
+      "combo": {
+        "first": 8820,
+        "last": 8863,
+        "count": 44,
+        "tx_ms": 2150,
+        "rx_ms": 2146
+      },
+      "release": {
+        "first": 8865,
+        "last": 8907,
+        "count": 43,
+        "tx_ms": 2100,
+        "rx_ms": 2102
+      }
+    },
+    "pause": {
+      "tx_ms": 2499,
+      "host_s": 2.5,
+      "slots": 50,
+      "seq": [
+        8908,
+        8957
+      ],
+      "section7_min_ms": 2000,
+      "runner_guard_ms": 2500,
+      "status": "ORIGINAL_STOP_PRESERVED_1MS_SHORT"
+    },
+    "stale": {
+      "age_ms": 450,
+      "seq": 8907,
+      "flags": 0,
+      "axes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "buttons": 0,
+      "recover_seq": 8958,
+      "recover_rx_ms": 532673,
+      "trace_anchored": true
+    },
+    "capture": {
+      "host_seconds": 19.828,
+      "tx_records": 391,
+      "rx_records": 342,
+      "tx_slots": 391,
+      "tx_missing": 0,
+      "tx_sent_and_ack": 341,
+      "tx_paused": 50,
+      "rx_precapture_extra_seq": 8626,
+      "rx_joint_in_tx_capture": 341,
+      "historical_overflow": {
+        "tx": 8113,
+        "rx": 8061
+      },
+      "fresh_overflow": {
+        "tx": 0,
+        "rx": 0
+      },
+      "counter_reconciliation": "all remaining accounting guards pass offline; not full runner PASS",
+      "final_fault_drops_pending_zero": true
+    },
+    "original_stop": "pause duration/boundary invalid",
+    "additional_offline_fail": "formal exact representative state not sustained: LX TRAI - gat ngang, KHONG an xuong",
+    "commands": {
+      "tx": [
+        "info",
+        "status",
+        "cal center",
+        "cal finish",
+        "start 8EBDE5FB",
+        "status",
+        "capture",
+        "pause",
+        "resume",
+        "end",
+        "status",
+        "dump"
+      ],
+      "rx": [
+        "info",
+        "status",
+        "start 8EBDE5FB",
+        "status",
+        "capture",
+        "end",
+        "status",
+        "dump"
+      ]
+    },
+    "session_ended": true,
+    "remaining_flash_writes": 0
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "receipt_id": "GP002-CR002-TX-7347748160",
+  "status": "CONSUMED_ON_LAUNCH_CLOSED_NO_REUSE",
+  "role": "TX",
+  "owner_go": "Explicit current Owner GO recorded 2026-12-02",
+  "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160",
+  "sa_reviewed_head": "9c2e61294c9edb829a552dc6b814de3dd910edac",
+  "latest_main": "716a4bdf9961d07a8faea01486c3ba6322631cce",
+  "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+  "manifest": [
+    {
+      "path": ".pio/build/gp_tx/firmware.bin",
+      "offset": "0x10000",
+      "bytes": 777856,
+      "sha256": "0B8CF4E177A4B5CBA274F573BCC85FE5B7A87BE27EDB632E87979D6B08C1FFFD",
+      "sectors": "[0x10000,0xCE000)"
+    }
+  ],
+  "command": "& 'C:\\Python\\Python310\\python.exe' -m esptool --chip esp32 --port COM5 --baud 57600 --before no_reset --after no_reset write_flash -z --flash_mode dio --flash_freq 40m --flash_size 4MB 0x10000 .pio/build/gp_tx/firmware.bin",
+  "activation": "Same guards PASS and RX write+runtime PASS, then safe bench/identity/port/fresh ROM confirmation",
+  "max_launches": 1,
+  "consumed": 1,
+  "consumption": "Local exclusive-create consumed marker immediately before launch; consumed even failure; no deletion/retry; remote record reconciled from real logs, not a remote hardware interlock.",
+  "runner_sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
+  "prohibited": "No additional hardware reads, rebuild/pull, partition/OTA/NVS/SPIFFS write, erase-all, force, eFuse change, restore/reprovision/retry.",
+  "consumed_timestamp": "2026-12-02T21:12:45+0700",
+  "write_exit": 0,
+  "verified_images": 1,
+  "runtime": "STOP_NO_EXACT_BANNER",
+  "reconciliation": "Owner uploaded consumed and write-pass marker plus complete esptool log; see G2_CR002_DEPLOYMENT_RECONCILIATION.md"
+}

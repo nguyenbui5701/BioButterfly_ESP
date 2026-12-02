@@ -1,0 +1,1315 @@
+{
+  "task": "TASK-002",
+  "role": "AI-SW",
+  "base": "570078dbd546cf38b35ad4e9008320ab1045a667",
+  "design_sha": "08bb9e563f24b9d535ab03cfc4f81c8b68f56382",
+  "predecessor": "PR #1 merged 694ce52ce25e6220335782e3ba4680f6110941ae; SA functional bench acceptance with documentary exceptions",
+  "gates": {
+    "G0": {
+      "status": "PASS_WITH_DOCUMENTARY_EXCEPTION_CONDITIONAL_LOCAL_BENCH",
+      "handoff": "evidence/GP-HW-001.md",
+      "original_report_sha256": "d4ae935c54cb48c761f1e2857025b56bb9009801c87c40443d93d8e6db364259",
+      "owner_confirmation": "Both joystick integrated push switches present; documentary path accepted for preparation only",
+      "map": {
+        "axes": [
+          [
+            "LX",
+            34,
+            6
+          ],
+          [
+            "LY",
+            33,
+            5
+          ],
+          [
+            "RX",
+            32,
+            4
+          ],
+          [
+            "RY",
+            35,
+            7
+          ]
+        ],
+        "buttons": [
+          [
+            "B1",
+            13
+          ],
+          [
+            "B2",
+            12
+          ],
+          [
+            "B3",
+            15
+          ],
+          [
+            "B4",
+            2
+          ],
+          [
+            "LSW",
+            25
+          ],
+          [
+            "RSW",
+            26
+          ]
+        ],
+        "active_low": true,
+        "external_pullup": "REFERENCE_ONLY"
+      },
+      "missing": [
+        "VOM continuity/voltage",
+        "exact revision marking",
+        "resistance",
+        "physical direction/centering and electrical switch function"
+      ],
+      "admission": "evidence/g0_admission.json",
+      "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7317129436",
+      "report_hash_verification": "Local SHA256 and Git blob match",
+      "local_conditions": "Owner summary reports OWNER_LOCAL_BENCH_CONFIRMED=YES and PRIVATE_CONFIG_MATCH=YES; physical conditions not independently inspected"
+    },
+    "G1": {
+      "status": "OWNER_BUILD_PASS_PACKAGE_RECOVERY_PASS_FULL_LOGS_PENDING",
+      "portable": "PASS_GCC14_2_SANITIZERS",
+      "portable_source_sha": "d86c2a02792fecaa45440ca22392121641a69ae8",
+      "source_blob_identity": "5/5",
+      "host_log": "evidence/host-gcc.log",
+      "platformio_native": "OWNER_REPORTED_EXIT_0_FULL_LOG_PENDING",
+      "radio_and_role_runtime": "COMPILED_OWNER_REPORTED_NOT_DEPLOYED",
+      "board_input": "IMPLEMENTED_R1_ADMITTED",
+      "targets": "BOTH_OWNER_REPORTED_EXIT_0_ARTIFACT_HASHES_RECORDED",
+      "board_mock": {
+        "status": "PASS",
+        "log": "evidence/host-board-mock.log",
+        "source_sha": "1a53a50c4bf0b21b35508fe0637a1d555f1e0a54",
+        "scope": "Host Arduino stub only; 64 active-low combinations; no target build/electrical claim",
+        "source_blob_identity": "8/8 verified in commit tree"
+      },
+      "runner": "test/g1_build.ps1",
+      "execution_blocker": "AI container python -m platformio --version: No module named platformio; Owner private config and Windows pinned toolchain not accessible. No synthetic config, no installs or substitute target build.",
+      "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+      "artifacts": {
+        "tx": {
+          "bytes": 777856,
+          "sha256": "0B8CF4E177A4B5CBA274F573BCC85FE5B7A87BE27EDB632E87979D6B08C1FFFD",
+          "partition_bytes": 3072,
+          "partition_sha256": "148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1",
+          "bootloader_bytes": 17536,
+          "bootloader_sha256": "3D234A7471F67B013686DABD4DEE7C1FA915C9928463616A94BC9297ACF1ABF8",
+          "candidate_sector_range": "[0x10000,0xCE000)"
+        },
+        "rx": {
+          "bytes": 750336,
+          "sha256": "9CA1F1B0ED8EF7588C90EC39AF612AAAC3434E5E8F90ADFDDDF2FDE7D21A9CF8",
+          "partition_bytes": 3072,
+          "partition_sha256": "148B959CBFF1C38AA8E1D5C0BA9D612C54997B945E56A63F41223EEF650653A1",
+          "bootloader_bytes": 12464,
+          "bootloader_sha256": "551199F81B3CC7D8DEE7F7EC71679C499780A94AED306C39FDA6351587918F01",
+          "candidate_sector_range": "[0x10000,0xC8000)"
+        }
+      },
+      "collection_stop": {
+        "step": "packages_native",
+        "exit": 1,
+        "reason": "Python Click output tree UnicodeEncodeError in cp1252 under piped PowerShell output",
+        "original_stop": "Preserve original local summary.txt and packages_native.log; do not replace or rerun builds",
+        "recovery": "PASS package listing 3/3 exit0; original STOP preserved"
+      },
+      "package_recovery": {
+        "status": "PASS",
+        "exit": {
+          "native": 0,
+          "gp_tx": 0,
+          "gp_rx": 0
+        },
+        "toolchain": {
+          "native": "1.2.1",
+          "unity": "2.6.0",
+          "espressif32": "6.9.0",
+          "arduino": "3.20017.0",
+          "esptool": "1.40501.0",
+          "xtensa": "8.4.0+2021r2-patch5",
+          "riscv": "8.4.0+2021r2-patch5",
+          "scons": "4.40801.0"
+        },
+        "log": "evidence/G1_recovery_20261201_232520_160.sanitized.log",
+        "original_sha256": "ef6d0d41997c6ad3aabd7c3365c42325af54beffa5c87ba71978e55320915154",
+        "original_bytes": 15206,
+        "transformation": "UTF-16LE BOM to UTF-8 LF, local repository path redacted, terminal newline normalized",
+        "provenance": "Owner uploaded original read and hashed locally; published text from file reader"
+      },
+      "generated_layout": {
+        "status": "MATCH_4_OF_4_SUPPORT_IMAGE_PAIRS",
+        "old_firmware_hashes_match_task001": true,
+        "new_app_hashes_match_previous": true,
+        "partition_tables": "4/4 emitted identical entries; decoder exit code not captured; NativeCommandError from stderr progress, not observed fatal traceback",
+        "app0": {
+          "offset": "0x10000",
+          "capacity_bytes": 1310720
+        },
+        "app1": {
+          "offset": "0x150000",
+          "capacity_bytes": 1310720
+        },
+        "ota_data": {
+          "offset": "0xE000",
+          "bytes": 8192
+        },
+        "tx_capacity_remaining_bytes": 532864,
+        "rx_capacity_remaining_bytes": 560384,
+        "installed": "NOT_PROVEN",
+        "old_new_bootloader_partition_hashes_equal": true
+      }
+    },
+    "G2": {
+      "status": "SA_RUNTIME_PASS_DOCUMENTARY_RETAINED_SECTION15",
+      "authorization": "EXHAUSTED_BOTH_RECEIPTS_CONSUMED_NO_FURTHER_WRITES",
+      "writes": 2,
+      "manifest": "Actual esptool logs show all three approved images written and verified, exit0 for both commands, erase intervals match. RX exact runtime PASS. TX runtime STOP, no new writes.",
+      "installed_verification": {
+        "source": "Owner pasted console; numeric exit codes not supplied",
+        "tx": {
+          "chip": "ESP32-D0WD-V3 v3.1",
+          "port": "COM5",
+          "tool": "4.8.1",
+          "bootloader": "PASS_DIGEST_WITH_HEADER_PARAMETERS",
+          "partition": "PASS_DIGEST",
+          "ota_read": "PASS_REPORTED_8192_BYTES",
+          "ota_decode": "PENDING_FILE",
+          "selected_slot": "UNKNOWN"
+        },
+        "rx": {
+          "chip": "ESP32-C3 v0.4",
+          "port": "COM3",
+          "tool": "4.5.1",
+          "bootloader": "FAIL_DIGEST_MISMATCH",
+          "partition": "FAIL_DIGEST_MISMATCH",
+          "ota_read": "NOT_RUN",
+          "actual_layout": "UNKNOWN",
+          "cause": "UNCONFIRMED"
+        },
+        "persistent_write_commands": "NONE_OBSERVED",
+        "evidence": "evidence/G2_INSTALLED_LAYOUT_STOP.md",
+        "next": "SA focused G2-CR-001 disposition; analyze existing TX OTA data; RX minimal read-only actual partition inspection if approved"
+      },
+      "cr001": {
+        "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7346869808",
+        "reviewed_head": "83b70bc12ee77263c76ade01df519fd9b056bbaf",
+        "latest_main": "efa10f472cdb647ed9842dda63b8be37ef24d9da",
+        "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "status": "CLOSED_NO_MORE_READS",
+        "authorized_writes": 0,
+        "consumed_writes": 0,
+        "tx_ota": {
+          "status": "OFFLINE_PASS_METADATA_SELECTS_APP0",
+          "bytes": 8192,
+          "owner_hash_match": true,
+          "boot_app0_manifest_match": true,
+          "records": [
+            {
+              "sector": 0,
+              "seq": 1,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0x4743989a",
+              "crc_match": true,
+              "erased": false,
+              "positive_sequence": true
+            },
+            {
+              "sector": 1,
+              "seq": 0,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0xffffffff",
+              "crc_match": true,
+              "erased": false,
+              "positive_sequence": false
+            }
+          ],
+          "policy": "IDF v4.4.7 exact source inspected: validity excludes UINT32_MAX seq, INVALID/ABORTED state and CRC mismatch; seq zero not explicitly excluded, lower than seq1. Maximum seq1 selected; (1-1)%2=0. Actual runtime fallback not independently observed now.",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity_bytes": 1310720,
+          "sector_range": "[0x10000,0xCE000)"
+        },
+        "rx_partition_read": {
+          "status": "PASS",
+          "read_exit": 0,
+          "decode_exit": 0,
+          "bytes": 4096,
+          "owner_hash_match": true,
+          "table_md5_match": true,
+          "termination": "0xC0 all remaining bytes FF",
+          "entries": [
+            {
+              "name": "nvs",
+              "type": 1,
+              "subtype": 2,
+              "offset": 36864,
+              "size": 20480,
+              "flags": 0
+            },
+            {
+              "name": "otadata",
+              "type": 1,
+              "subtype": 0,
+              "offset": 57344,
+              "size": 8192,
+              "flags": 0
+            },
+            {
+              "name": "app0",
+              "type": 0,
+              "subtype": 16,
+              "offset": 65536,
+              "size": 2097152,
+              "flags": 0
+            },
+            {
+              "name": "spiffs",
+              "type": 1,
+              "subtype": 130,
+              "offset": 2162688,
+              "size": 1966080,
+              "flags": 0
+            },
+            {
+              "name": "coredump",
+              "type": 1,
+              "subtype": 3,
+              "offset": 4128768,
+              "size": 65536,
+              "flags": 0
+            }
+          ],
+          "validated": "magic 5/5; MD5; termination; positive sizes; sector/app alignment; uniqueness; nonoverlap; bounds <= 4MiB",
+          "actual_app_capacity_bytes": 2097152,
+          "app_offset": "0x10000",
+          "remaining_bytes": 1346816,
+          "app_count": 1,
+          "sector_range": "[0x10000,0xC8000)",
+          "ota": {
+            "offset": "0xE000",
+            "length": 8192,
+            "read": "PASS_CONSUMED_1_OF_1"
+          },
+          "boot_chain": "Actual bootloader IDF5.4.1-1 dirty vs app SDK4.4.7; valid image, vendor unsupported compatibility direction; prior old app ready is empirical only."
+        },
+        "rx_read_scope": {
+          "offset": "0x8000",
+          "length": "0x1000",
+          "attempts_max": 1,
+          "consumed": 1
+        },
+        "conditional_reads": "Actual table-declared OTA <=0x2000 if necessary; bounded bootloader [0,0x8000) if needed after overlap check; Section 10 conditions",
+        "g2_review": "CONSOLIDATED_SUBMISSION_WITH_NARROW_RX_MIGRATION_CR",
+        "record": "evidence/G2_CR001_ADMISSION.md",
+        "rx_ota": {
+          "status": "OFFLINE_PASS_METADATA_SELECTS_APP0_UNDER_PINNED_POLICY",
+          "read_exit": 0,
+          "bytes": 8192,
+          "read_seconds": 0.8,
+          "sha256_matches_existing_tx_and_task001_boot_app0": true,
+          "owner_rx_hash": "NOT_SUPPLIED_SEPARATELY",
+          "records": [
+            {
+              "sector": 0,
+              "seq": 1,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0x4743989a",
+              "crc_match": true,
+              "erased": false,
+              "tail_erased": true
+            },
+            {
+              "sector": 1,
+              "seq": 0,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0xffffffff",
+              "crc_match": true,
+              "erased": false,
+              "tail_erased": true
+            }
+          ],
+          "policy": "v5.4.1 reference source inspected: same CRC/validity/max sequence and modulo selection as v4.4.7; sole ota_0. Actual dirty configuration unknown; loaded offset not printed.",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity_bytes": 2097152,
+          "sector_range": "[0x10000,0xC8000)",
+          "read_consumed": 1,
+          "read_attempts_max": 1
+        },
+        "boot_evidence": {
+          "prior_task001": "RF3_original_capture.log and RF4/RX_raw.log show RX ROLE ready and SDK v4.4.7-dirty; host_console.sanitized.log confirms RX application banners, not actual bootloader version or loaded offset.",
+          "current": {
+            "status": "OLD_APP_INFO_PASS_BOOT_CHAIN_INSUFFICIENT",
+            "source": "Owner pasted application serial excerpt 2026-12-02",
+            "role": "RX",
+            "ready": 1,
+            "build": "1076bfbc9fb20f05560339d9010205ac4b130207",
+            "sdk": "v4.4.7-dirty",
+            "channel_ok": 1,
+            "encrypted": 1,
+            "command_reject": "one run per boot",
+            "reset_observed": "NOT_PROVEN_BY_EXCERPT",
+            "bootloader_version": "NOT_EXPOSED",
+            "loaded_app_offset": "NOT_EXPOSED",
+            "header_security_mode": "NOT_EXPOSED",
+            "qualification": "Confirms working old application; not proof of actual fresh reset or new image boot compatibility."
+          }
+        },
+        "rx_bootloader_read": {
+          "status": "COMPLETE_BINARY_INSPECTION_PASS",
+          "offset": "0x0",
+          "length": "0x8000",
+          "attempts_max": 1,
+          "consumed": 1,
+          "read_exit": "NOT_CAPTURED_IN_UPLOADED_LOG",
+          "bytes": 32768,
+          "read_seconds": 3.2,
+          "actual_image": {
+            "length": 19520,
+            "magic": "0xE9",
+            "chip_id": 5,
+            "chip": "ESP32-C3",
+            "segments": [
+              {
+                "addr": "0x3fcd5820",
+                "bytes": 4424
+              },
+              {
+                "addr": "0x403cc710",
+                "bytes": 2880
+              },
+              {
+                "addr": "0x403ce710",
+                "bytes": 12120
+              }
+            ],
+            "entry": "0x403cc710",
+            "flash_mode": "DIO",
+            "flash_frequency_mhz": 80,
+            "flash_size_bytes": 4194304,
+            "checksum": "0x40",
+            "checksum_match": true,
+            "embedded_sha256_match": true,
+            "tail_all_ff": true,
+            "descriptor_sdk": "v5.4.1-1-g2f7dcd862a-dirty",
+            "descriptor_build_date": "Mar 28 2025 06:28:17"
+          },
+          "private_sha256": "COMPUTED_NOT_PUBLISHED",
+          "security": "Prior TASK001 read-only eFuse admission RX encryption/secure boot off, secure_version=0, download enabled; current plaintext valid image, no visible signature block; no current eFuse reread."
+        }
+      },
+      "current_compatibility": {
+        "tx": {
+          "status": "APP_ONLY_CANDIDATE",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity": 1310720
+        },
+        "rx": {
+          "status": "APP_ONLY_NOT_ADMITTED_VENDOR_UNSUPPORTED_VERSION_DIRECTION",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity": 2097152,
+          "partition": "VALID_DIFFERENT_LAYOUT",
+          "bootloader": "VALID_IDF5_4_1",
+          "proposed": "G2-CR-002 scoped bootloader+app only; no partition migration"
+        }
+      },
+      "proposed_deployment": {
+        "status": "BOTH_WRITES_PASS_TX_RUNTIME_STOP",
+        "tx": {
+          "images": 1,
+          "range": "[0x10000,0xCE000)",
+          "sectors": 190
+        },
+        "rx": {
+          "images": 2,
+          "bootloader": {
+            "offset": "0x0",
+            "bytes": 12464,
+            "sha256": "551199F81B3CC7D8DEE7F7EC71679C499780A94AED306C39FDA6351587918F01",
+            "range": "[0x0,0x4000)",
+            "sectors": 4
+          },
+          "app": {
+            "range": "[0x10000,0xC8000)",
+            "sectors": 184
+          }
+        },
+        "preconditions": "Local offline image_info/header/checksum/target and hash/size verification; prior security/USB conditions and preserved original read/old apps; SA then explicit Owner risk acceptance and GO.",
+        "authorized_writes": 2,
+        "consumed_writes": 2
+      },
+      "cr002": {
+        "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7347748160",
+        "reviewed_head": "9c2e61294c9edb829a552dc6b814de3dd910edac",
+        "main": "716a4bdf9961d07a8faea01486c3ba6322631cce",
+        "build_sha": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner message 2026-12-02: approves TX app-only and RX bootloader+app; retains partition/OTA; accepts RX bootloader/single-slot overwrite/80-to-40MHz/no full RX backup/no guaranteed restore risks. No authorization to retry or restore.",
+        "receipt_order": [
+          "GP002-CR002-RX-7347748160",
+          "GP002-CR002-TX-7347748160"
+        ],
+        "receipts_issued": 2,
+        "eligible_launches_now": 0,
+        "consumed": 2,
+        "offline_guards": "OWNER_ORIGINAL_DETAILED_LOGS_RECONCILED_3_OF_3_NO_RERUN",
+        "runner": {
+          "name": "g2_cr002_fast_track.py",
+          "sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
+          "delivery": "Private conversation download only; contains private comparison identities, not committed. Syntax compile and in-memory parser fixture performed; no Windows/COM/pinned candidate execution by AI."
+        },
+        "reference": {
+          "arduino": "2.0.17",
+          "dio_bootloader_elf_git_blob": "763e5ba97be9b7738f327aa47fd23a5a77157af2",
+          "dio_sdkconfig_h_git_blob": "80086732ccf17962c0ce760f4415d2acb0ea45ee",
+          "builder_git_blob": "5b11c1a9bba6fa39bc99cad5dccbd1d43cbdac25",
+          "rollback": "enabled in reference, both OTA states UNDEFINED, neither NEW nor PENDING_VERIFY; no expected transition",
+          "security": "Reference config disables secure boot/flash encryption/antirollback/factory reset/app test, must match local candidate provenance; prior hardware security documentary evidence retained."
+        },
+        "next": "No G2 work remaining; preserve write receipts 2/2 consumed. Full original G1 logs not recovered.",
+        "runtime_stop": {
+          "phase": "tx-runtime",
+          "reason": "tx exact runtime banner absent or fault observed",
+          "source": "Owner pasted corrupt/truncated serial excerpt; complete local receipt/guard/write/runtime logs not supplied yet",
+          "observed_suffix": "sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
+          "exact_build": "NOT_VERIFIED",
+          "cause": "UNCONFIRMED",
+          "inference": "If exact issued runner used unchanged, reaching tx-runtime requires existing tx_write_pass marker and TX launch requires prior RX runtime pass. Do not promote any write/guard/runtime until actual receipts/logs reconciled.",
+          "runner_sha256": "2b1f15e8888ed2f0f2097adb28d700fa5db3b1ca8c18d1b05fea6364f06f9b03",
+          "runner_limitation": "Serial 115200, timeout .25s, sends info once after 1.5s, decodes each readline with replacement and searches each chunk independently; split response could fail exact match, but actual corrupt characters not explained by chunking alone. No root cause confirmed.",
+          "next": "Preserve STOP and all consumed markers, collect existing local logs offline. Request SA targeted TX runtime observation recovery only; no flash retry, no rebuild, no reset/repeat runtime/G3 without disposition.",
+          "reconciled": {
+            "source": "runtime_stop_evidence.txt plus rx_write.log and tx_write.log, all read directly",
+            "tx_runtime_listed_bytes": 80763,
+            "exact_banner_occurrences": 0,
+            "identical_corrupt_lines": 5040,
+            "tail": "ROLE=1ROLE=TXROLE=d=2650480ce7449c sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
+            "raw_serial": "not supplied, prior replacement decoding and PowerShell transcoding irreversible",
+            "cause": "UNCONFIRMED; not solely line fragmentation",
+            "original_stop_preserved": true
+          }
+        },
+        "deployment_reconciliation": {
+          "status": "PASS_DOCUMENTARY",
+          "guard": {
+            "hash_size": "3/3 reported in marker",
+            "image_info": "3/3 reported in marker",
+            "structure_elf_config_preservation_bench": "reported PASS",
+            "manifest": "3/3 matches pinned hashes",
+            "raw_guard_logs": "not supplied, filenames listed only"
+          },
+          "rx": {
+            "receipt": "GP002-CR002-RX-7347748160",
+            "consumed_on_launch": true,
+            "timestamp": "2026-12-02T21:11:49+0700",
+            "tool": "4.5.1",
+            "port": "COM3",
+            "identity": "private MAC matches prior evidence",
+            "write_exit": 0,
+            "verified_images": 2,
+            "ranges_inclusive": [
+              [
+                0,
+                16383
+              ],
+              [
+                65536,
+                819199
+              ]
+            ],
+            "image_bytes": [
+              12464,
+              750336
+            ],
+            "runtime": "PASS_EXACT_BANNER",
+            "ready": 1,
+            "channel_ok": 1,
+            "encrypted": 1,
+            "axes": 4,
+            "buttons": 6
+          },
+          "tx": {
+            "receipt": "GP002-CR002-TX-7347748160",
+            "consumed_on_launch": true,
+            "timestamp": "2026-12-02T21:12:45+0700",
+            "tool": "4.8.1",
+            "port": "COM5",
+            "identity": "private MAC matches prior evidence",
+            "write_exit": 0,
+            "verified_images": 1,
+            "ranges_inclusive": [
+              [
+                65536,
+                843775
+              ]
+            ],
+            "image_bytes": [
+              777856
+            ],
+            "runtime": "STOP_NO_EXACT_BANNER"
+          },
+          "limits": "Original three uploaded files read in full; raw serial bytes unavailable; no independent firmware binary rehash, hardware execution, post-write readback or proof of unchanged data outside reported erase intervals. Original full G1 logs still missing."
+        },
+        "serial_recovery": {
+          "approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7348488427",
+          "reviewed_head": "2aa4d34b3c5152d08ea323766a974df1dce147db",
+          "main": "ce998cfbe9be2c1782117f4376d7981e3bc7c044",
+          "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+          "receipt": "GP002-TX-SERIAL-7348488427",
+          "status": "CONSUMED_PASS_RAW_RECONCILED",
+          "attempts_max": 1,
+          "consumed": 1,
+          "port": "COM5",
+          "baud": 115200,
+          "format": "8N1",
+          "dtr": false,
+          "rts": false,
+          "flow_control": false,
+          "passive_seconds": 2,
+          "response_seconds_max": 10,
+          "command": "info LF once",
+          "raw_capture": true,
+          "original_stop_retained": true,
+          "runner": {
+            "name": "gp002_tx_recovery_g3.py",
+            "sha256": "aa85fd4c8bd3310aa7d5552c89daefe374c2d33526b47109f27fe457642f78fe",
+            "bytes": 18647,
+            "delivery": "private conversation file, no firmware source changes",
+            "validation": "Python syntax; all byte split banner fixtures; corrupt/reset/truncated negative fixtures; live and synthetic 210-slot trace parser; no Windows or COM execution"
+          },
+          "remaining_flash_writes": 0,
+          "reported_exact_banner": "ROLE=TX GP_INPUT_V1 ready=1 build=26505f1257cdd552a0bbcb717e370e480ce7449c sdk=v4.4.7-dirty channel_ok=1 encrypted=1 axes=4 buttons=6",
+          "raw_receipt": "Uploaded R2 combined ZIP: exact 134-byte contiguous LF banner, SHA256 matches supplemental receipt, one info at t2.062 after open_return t0.062, raw/event coverage complete, 12s receipt. Prior STOP retained."
+        }
+      }
+    },
+    "G3": {
+      "status": "S17_PHYSICAL_31_OF_31_EXACT_NORMAL_281_OF_281_STALE_RECOVERY_PASS_STRICT_STOP_TWO_GATES_SA_REVIEW",
+      "first_attempt": {
+        "session": "E8CA3531",
+        "distance_m": 0.5,
+        "calibration": [
+          {
+            "axis": "LX",
+            "low": 1937,
+            "center": 1946,
+            "high": 1949
+          },
+          {
+            "axis": "LY",
+            "low": 1907,
+            "center": 1913,
+            "high": 1915
+          },
+          {
+            "axis": "RX",
+            "low": 1919,
+            "center": 1925,
+            "high": 1930
+          },
+          {
+            "axis": "RY",
+            "low": 1898,
+            "center": 1902,
+            "high": 1905
+          }
+        ],
+        "result": "CAL_RESULT ok=0",
+        "source": "Owner pasted console; original raw folder not uploaded",
+        "cause": "Insufficient measured movement; possible incomplete Owner operation, not independently proven; no hardware fault established",
+        "link_start": "not reached according to console and runner flow; R1 local prior events guard mandatory"
+      },
+      "r1": {
+        "owner_go": "Explicit user message TÔI CHO PHÉP THỰC HIENJ LẠI; manual one attempt in existing G3 scope, not a new SA technical decision",
+        "runner": "gp002_g3_calibration_r1.py",
+        "sha256": "a9092f09345ad7ddddbd7a02276032d2ae2e5d192eb6beca8a42fa7dd52f1b79",
+        "bytes": 20474,
+        "status": "CONSUMED_STOP",
+        "prior_evidence_guard": "receipt exact banner/raw prefix, full result inventory, original hashes and events exactly info/cal center/cal finish and no RX commands",
+        "calibration": "10s left, 10s right, 3s release after center; unchanged >=200 each side",
+        "opens": "one each for G3 only, DTR/RTS false; prior runner closed handles, no deliberate reset; STOP on corruption/reset/unexpected boot",
+        "info_count": 0,
+        "remaining_flash_writes": 0,
+        "evidence": {
+          "archive": "G3_CALIBRATION_R1_OWNER_GO.zip",
+          "manifest_files_verified": 7,
+          "raw_bytes": 292,
+          "raw_line_match": true,
+          "event_byte_coverage": 292,
+          "commands": {
+            "tx": [
+              "cal center",
+              "cal finish"
+            ],
+            "rx": []
+          },
+          "center_to_finish_seconds": 23,
+          "axes": [
+            {
+              "axis": "LX",
+              "low": 0,
+              "center": 4095,
+              "high": 4095,
+              "complete": 0
+            },
+            {
+              "axis": "LY",
+              "low": 0,
+              "center": 1909,
+              "high": 4095,
+              "complete": 1
+            },
+            {
+              "axis": "RX",
+              "low": 0,
+              "center": 1923,
+              "high": 4095,
+              "complete": 1
+            },
+            {
+              "axis": "RY",
+              "low": 0,
+              "center": 1898,
+              "high": 4095,
+              "complete": 1
+            }
+          ],
+          "calibration_pass_axes": 3,
+          "all_axes_span": 4095,
+          "owner_reports_movement": true,
+          "reason": "calibration failed",
+          "cause": "LX center sampled at upper rail; why is not established. Prior LX center 1946; premature movement or failure to return to neutral plausible; electrical intermittent not excluded.",
+          "original_write_log_hashes_match": 2,
+          "prior_recovery_raw": "not included; local runner reported prior guard passed",
+          "start_commands": 0,
+          "info_count": 0,
+          "remaining_flash_writes": 0
+        }
+      },
+      "next": "GP-IF-001 submitted with explicit STOP and two unresolved strict gates; request SA final disposition/documentary exception based on existing evidence, no further hardware attempt or writes.",
+      "r2": {
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349116248",
+        "reviewed_head": "d4e906bd4a99312437b214bf543286122cdde1a4",
+        "main": "ecbbe7ac0b2ed742238ae8cb01669944eb6bce38",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner GO for one R2 calibration attempt",
+        "receipt": "GP002-G3-R2-7349116248",
+        "status": "CONSUMED_STOP_AFTER_CALIBRATION_PASS",
+        "max_attempts": 1,
+        "consumed": 1,
+        "runner": {
+          "name": "gp002_g3_calibration_r2.py",
+          "sha256": "6c8a95080be7781adb7cd2467e07c893ff2361aa2f122fdc1956662c18bb5c9c",
+          "bytes": 27181,
+          "delivery": "private conversation download, contains private R1 hash pins; not committed",
+          "validation": "syntax PASS; actual R1 archive guard and tamper rejection; 22 mocked calibration flow cases, 3 malformed center response cases; no Windows/COM execution"
+        },
+        "center": {
+          "reference": [
+            1946,
+            1913,
+            1925,
+            1902
+          ],
+          "limits": [
+            200,
+            3895
+          ],
+          "max_deviation": 400,
+          "confirmations": [
+            "CENTER_OK",
+            "SWEEP_GO"
+          ],
+          "hands_off_seconds_before_sampling": 3,
+          "sweep_seconds_per_stick": 10,
+          "release_seconds": 3,
+          "min_span_each_side": 200
+        },
+        "prior_guard": "original write receipts/STOP hashes, exact G2 raw prefix, no-start commands and prior recovery manifest, uploaded R1 exact 8 file identities plus 7/7 internal manifest and raw event coverage",
+        "on_invalid": "STOP before sweep/finish/start; LX anomaly focused AI-HW GPIO34 and mechanical return diagnosis",
+        "g3": "unchanged Section7 acceptance after calibration PASS, no interim review",
+        "remaining_flash_writes": 0,
+        "info_count": 0,
+        "evidence": {
+          "archive": "G3_R2_FINAL_EVIDENCE_PRIVATE.zip",
+          "manifest_entries_verified": 24,
+          "prior_r1_identical_files": 8,
+          "raw_event_coverage": {
+            "recovery_tx": 438,
+            "r1_tx": 292,
+            "r2_tx": 6211,
+            "r2_rx": 5392
+          },
+          "prior_write_log_hashes_match": 2,
+          "center_confirmation_t": 24.812,
+          "center_command_t": 27.812,
+          "sweep_go_t": 68.703,
+          "finish_t": 91.703,
+          "centers": [
+            1943,
+            1910,
+            1920,
+            1903
+          ],
+          "center_delta": [
+            -3,
+            -3,
+            -5,
+            1
+          ],
+          "low": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "high": [
+            4095,
+            4095,
+            4095,
+            4095
+          ],
+          "complete": 4,
+          "session": "DAAE6FAF",
+          "tx_commands": [
+            "cal center",
+            "cal finish",
+            "start DAAE6FAF"
+          ],
+          "rx_commands": [
+            "start DAAE6FAF"
+          ],
+          "last_seq": 175,
+          "last_ack_unique": 175,
+          "last_rx_accepted": 175,
+          "last_rx_rejected": 0,
+          "matched_live_payload_snapshots": 44,
+          "live_state": "all 44 matching samples neutral flags3 axes0 bitmap0000",
+          "nominal_elapsed_s": 8.75,
+          "reason": "G3 physical state not sustained: LX LEFT (other controls released) incomplete raw line at close",
+          "tail": "GP_LIVE role=TX state=OK ms=2411",
+          "end_sent": false,
+          "actual_session_current_state": "UNKNOWN potentially active after host closes; no deliberate reset allowed",
+          "normal_trace": "NOT_RUN",
+          "buttons": "NOT_RUN",
+          "stale_recovery": "NOT_RUN"
+        }
+      },
+      "continuation": {
+        "status": "CONSUMED_STOP_RAW_RECONCILED",
+        "owner_go": "Explicit current Owner GO for Section14 continuation, local BENCH_OK mandatory",
+        "session": "DAAE6FAF",
+        "prior_r2_consumed": true,
+        "sa_request": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349473656",
+        "runner": {
+          "name": "gp002_g3_same_session_held.py",
+          "sha256": "e8edf169d248f637702b27889dbef97fdcd7101014115acd824afffba8d2cdba",
+          "bytes": 30752,
+          "delivery": "Private chat, not committed; pins private evidence",
+          "tests": "syntax; R2 actual 10 file pin/receipt guard and tamper rejection; actual 44/44 live payload match; 4 held-motion fixtures; 3 boundary fixtures; HELD gate before serial import"
+        },
+        "hardware": "NOT_RUN; no COM or reset/flash access",
+        "action_timeout_seconds": 30,
+        "ready_timeout_seconds": 120,
+        "held_seconds_min": 1,
+        "remaining_flash_writes": 0,
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349703381",
+        "reviewed_head": "f9a67283054b132dcc89573273adfc1b122ca7aa",
+        "main": "59353e0df086754354508356a69beb6681ed0656",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "receipt": "GP002-G3-SAME-SESSION-7349703381",
+        "max_attempts": 1,
+        "consumed": 1,
+        "session_currently_active": "RX power interrupted per Owner; old joint session not eligible",
+        "released_runner": {
+          "name": "gp002_g3_same_session_release.py",
+          "bytes": 30841,
+          "sha256": "b12c7b3cfb6225a934c3aa5896c00870d1b0c70cad5f695ca23dc452a5e0e891",
+          "held_sha256": "e8edf169d248f637702b27889dbef97fdcd7101014115acd824afffba8d2cdba",
+          "changes": [
+            "line21 SA_APPROVAL=None -> exact SA permalink",
+            "line23 RECEIPT=GP002-G3-SAME-SESSION -> GP002-G3-SAME-SESSION-7349703381"
+          ],
+          "tests": "syntax PASS; exact 2-line diff; R1/R2 pin and receipt guard 18/18 (original maps from receipt); prior original write-log hash 2/2; R2 tamper negative; actual R2 common live payloads 44/44; held state fixtures 4/4; boundary fixtures 3/3; mocked one-use existing-directory guard PASS; SA binding PASS. No actual Windows/COM or physical G3 execution.",
+          "delivery": "private chat only; no raw/hash pins published"
+        },
+        "next": "Owner one local launch, passive active same-session gate first; STOP on failure; GP-IF-001 and final review after actual evidence. No retry.",
+        "result": {
+          "source": "Owner conversation: RX USB unplugged/reconnected before subsequent run; BENCH_OK, distance 0.5m, STOP: tx invalid leading boundary fragment",
+          "scope": "passive admission STOP; no commands expected by runner flow, raw/result/receipt not yet independently inspected",
+          "cause": "leading fragment rejected by conservative parser; exact bytes and root cause unknown; separate known RX power continuity failure invalidates Section14 eligibility",
+          "next": "retrieve existing continuation ZIP offline only; SA disposition required for fresh G3-only session after controlled normal boot and RAM recalibration; no new flash, G2 rerun or automatic retry",
+          "reconciled": {
+            "archive": "G3_SAME_SESSION_EVIDENCE_PRIVATE.zip",
+            "manifest_integrity": "7/7",
+            "prior_r2_receipt_hash_match": "10/10 independently compared with earlier uploaded R2 archive",
+            "receipt": "exact ID/session/build/SA matches",
+            "tx_raw_bytes": 260,
+            "rx_raw_bytes": 0,
+            "tx_raw_pattern": "26 identical complete LF-terminated fragments, each que=11258",
+            "tx_event_coverage": "one receive event offset0 length260",
+            "open_attempts": {
+              "tx": 1,
+              "rx": 1
+            },
+            "commands": {
+              "tx": [],
+              "rx": []
+            },
+            "close_time_from_tx_open_attempt_s": 0.078,
+            "passive_window_completed": false,
+            "conclusion": "first fragment rejected correctly by frozen boundary parser; repeated identical fragments cannot be admitted as a single initial suffix; may be truncated ack_unique field but no actual ACK count or session proven. Root cause unknown. RX empty capture not proof of RX fault. Owner-reported RX power interruption independently invalidates same-session continuation.",
+            "remaining_writes": 0
+          }
+        }
+      },
+      "fresh": {
+        "receipt": "GP002-G3-FRESH-7350398519",
+        "status": "CONSUMED_STOP",
+        "consumed": 1,
+        "max_attempts": 1,
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7350398519",
+        "reviewed_head": "ca9624aa484ee1eee3063dde88908373f631a8f4",
+        "main": "e029b46423fb9f5802e19fb55a3496a01d05dfc4",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit Owner GO for one fresh G3 and one controlled normal reset per board",
+        "old_session": "DAAE6FAF",
+        "old_session_status": "INVALIDATED_NO_REUSE",
+        "runner": {
+          "name": "gp002_g3_fresh_session.py",
+          "bytes": 45018,
+          "sha256": "31cea8647e45f796c78877c4e6f5e933abfdd3101690076160787df3ccee6ffa",
+          "base": "Section14 released collector and Section13 calibration functions",
+          "delivery": "private chat only, pins private evidence",
+          "validation": "Python compile PASS; 50 host checks including actual archive 26/26 R1/R2/continuation pins, old write hashes 2/2, tamper negative, split banners, zero summary all counters, pre-reset and boot framing, invalid postboot/download/duplicate commands, one-use guard, actual 44/44 historical payloads; synthetic 220/220 normal trace and held duration positive/negative. No full integrated Windows/COM/physical execution."
+        },
+        "receipt_consumption": "exclusive fresh directory and consumed.json before first TX open/reset",
+        "resets": {
+          "tx": "B2 inner-left red held during one EN press/release then release B2",
+          "rx": "RESET alone once, confirm same COM3 identity after CDC re-enumeration"
+        },
+        "readiness": "one info per role, 2s passive settling, <=10s info/labels, exact banner and zero session summary; separate new G3 boot admission, not G2 rerun",
+        "calibration": "CENTER_OK hands-off, guard [200,3895] and +/-400 reference, SWEEP_GO, left10s/right10s/release3s, one cal finish >=200 both sides",
+        "physical": "new random nonzero ID excluding known prior IDs, RX then TX start once, neutral common samples, READY 120s/30s hold >=1s, all directions/buttons/combination",
+        "capture": "pre summaries, RX then TX fresh capture, normal11s/pause2.5s/resume3s, end TX/0.25s drain/end RX, post status/dump, local trace check then offline reconciliation",
+        "remaining_flash_writes": 0,
+        "final": "GP-IF-001 and SA Final Review pending actual evidence; STOP on fail, no auto retry.",
+        "result": {
+          "archive": "G3_FRESH_SESSION_EVIDENCE_PRIVATE.zip",
+          "manifest": "12/12",
+          "prior_archive_hashes": "35/35 independently matched (recovery9/R1 8/R2 10/continuation8)",
+          "original_write_hashes": "2/2",
+          "runner_hash": "MATCH",
+          "raw_event_coverage": {
+            "tx": 97616,
+            "rx": 59747
+          },
+          "ordered_log_lines": {
+            "tx": 507,
+            "rx": 511
+          },
+          "incomplete_tail_bytes": {
+            "tx": 0,
+            "rx": 0
+          },
+          "readiness": "2/2 exact info/zero summary and RX label inventory; TX observed ROM boot; RX operator-attested normal reset/port identity",
+          "calibration": {
+            "centers": [
+              1946,
+              1913,
+              1924,
+              1904
+            ],
+            "low": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "high": [
+              4095,
+              4095,
+              4095,
+              4095
+            ],
+            "complete": 4
+          },
+          "session": "F27536F7",
+          "admission_matches": 14,
+          "physical_pass": [
+            "THA TAT CA seq563..583 6 samples/1s both device clocks and host"
+          ],
+          "stop": "physical action timeout: LX TRAI -- cac truc/nut con lai tha",
+          "commands": {
+            "tx": [
+              "info",
+              "status",
+              "cal center",
+              "cal finish",
+              "start F27536F7"
+            ],
+            "rx": [
+              "info",
+              "status",
+              "start F27536F7"
+            ]
+          },
+          "live": {
+            "tx_samples": 496,
+            "rx_ok_samples": 496,
+            "exact_common": 182,
+            "exact_payload_matches": 182,
+            "nonneutral_common": 0,
+            "tx_final_seq": 1983,
+            "tx_final_ack": 1980,
+            "rx_final_seq": 1984,
+            "rx_final_accepted": 1982,
+            "rx_final_rejected": 0,
+            "stale_events": 0
+          },
+          "lx_window": {
+            "host_start": 191.766,
+            "host_stop": 221.766,
+            "tx_samples": 150,
+            "rx_samples": 150,
+            "exact_common": 0,
+            "tx_seq_mod4": 3,
+            "rx_seq_mod4": 0,
+            "tx_axes_nonzero": 15,
+            "rx_axes_nonzero": 14,
+            "tx_lsw_samples": 115,
+            "rx_lsw_samples": 115,
+            "first_lsw_t": 195.875
+          },
+          "normal_trace": "NOT_RUN",
+          "end_sent": false,
+          "current_session": "UNKNOWN may remain active; no new commands/reset without SA disposition",
+          "remaining_flash_writes": 0
+        }
+      },
+      "observation_s16": {
+        "receipt": "GP002-G3-OBSERVATION-7351126767",
+        "status": "CONSUMED_STOP",
+        "max_attempts": 1,
+        "consumed": 1,
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7351126767",
+        "reviewed_head": "b5f6ef3e927e2a6487003031303a7ed1d8e5db29",
+        "main": "55cd7fd7bf791f5b588749ca32ff97d22fe37d73",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner GO for Section16 revised observation; local mutually exclusive path selection required",
+        "runner": {
+          "name": "gp002_g3_observation_s16.py",
+          "bytes": 60089,
+          "sha256": "57050f9b16a2beaa4f1d30c7e93a52e43107c703168f409961b2f76b4d829e86",
+          "delivery": "Private conversation download; not committed because contains private evidence pins",
+          "base": "Section15 runner 31cea8647e45f796c78877c4e6f5e933abfdd3101690076160787df3ccee6ffa",
+          "validation": "Python compile PASS; 51 focused host checks (actual uploaded archive pin sets R1/R2/continuation/Fresh 39 files, Fresh manifest12/12, Fresh receipt check/tamper, actual 150+150 disjoint seq pattern and isolated-LX predicate on replay with synthetic host timing, synthetic disjoint nonneutral/button/combo and negative gaps/short/nonoverlap/wrong session/contradiction/mismatch, fake serial stale/reset/corrupt/repeated fragments/forbidden commands, one-use/path guards, synthetic exact normal280/280 plus full trace pause/recovery/counter conservation, missing denominator/overflow/stale negatives/23s limit). No integrated Windows or actual COM flow."
+        },
+        "paths": {
+          "CONTINUE": "Only if confirmed uninterrupted same powered boards F27536F7, local CONTINUITY_OK, passive 5s bound with >=1s overlap, seq beyond 1983/1984, clock/counter continuity and exact common where available, one status each before physical actions. No info/start/cal/reset.",
+          "FRESH": "If interrupted/unknown choose FRESH with RESET_GO before launch; one controlled normal reset each, Section15 exact readiness/zero summaries/calibration and fresh unique session. No fallback."
+        },
+        "live": "Same session, flags3 OK, each >=6 contiguous samples and device elapsed >=1s, overlap host >=1s, adjacent gap<=400ms, strict previous isolation/opposite direction/neutral/buttons/combo predicates, exact common seq equality when available, independent displayed values/age/seq, no adjacent inference.",
+        "formal": "Timed practice 5 states then one READY, pre-capture summaries, capture RX then TX; 5x2.8s neutral/isolated LX/B1/LX+B1/release, normal>=10s exact >=95% joint/all slots, representative ordered exact runs each >=1s on both trace clocks and >=20 seq span, pause2.5s/recovery3s/end/drain/status/dump; <=23s capture and512 records, no new overflow/fault, stale<=500ms, fresh exact recovery anchored to trace; reconcile cumulative residuals, retain historical overflow.",
+        "remaining_flash_writes": 0,
+        "final": "GP-IF-001 and SA Final Review pending real evidence; STOP on failure, no retry or path switch.",
+        "result": {
+          "archive": "G3_OBSERVATION_S16_EVIDENCE_PRIVATE.zip",
+          "archive_bytes": 5190,
+          "manifest_verified": "7/7",
+          "receipt_binding": "exact SA/build/session/path/runner hash match",
+          "prior_archive_pins": {
+            "recovery": 9,
+            "r1": 8,
+            "r2": 10,
+            "continuation": 8,
+            "fresh": 13,
+            "total": 48
+          },
+          "original_write_log_hashes": "2/2 independently match",
+          "other_original_hashes": "9 not independently verified as original standalone files in this review",
+          "path": "CONTINUE",
+          "session_expected": "F27536F7",
+          "session_admitted": false,
+          "operator_path_confirmed": true,
+          "distance_m": 0.5,
+          "tx_raw_bytes": 260,
+          "rx_raw_bytes": 0,
+          "tx_raw_pattern": "26 identical LF-terminated lines que=25286",
+          "raw_event_coverage": "TX 260/260 one receive event; RX 0 bytes",
+          "open_attempts": {
+            "tx": 1,
+            "rx": 1
+          },
+          "commands": {
+            "tx": [],
+            "rx": []
+          },
+          "close_t_s": 0.062,
+          "reason": "tx invalid leading boundary fragment",
+          "comparison": "Section14 same reopen pattern: 26 lines que=11258; same byte length, different suffix digits; cause unknown, no valid ACK/session count inferred",
+          "live_overlap": "NOT_RUN",
+          "physical": "NOT_RUN",
+          "formal_trace": "NOT_RUN",
+          "remaining_flash_writes": 0
+        }
+      },
+      "fresh_only_s17": {
+        "receipt": "GP002-G3-FRESH-ONLY-7351635322",
+        "status": "CONSUMED_STOP_RAW_COMPLETE_RECONCILED",
+        "consumed": 1,
+        "max_attempts": 1,
+        "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7351635322",
+        "reviewed_head": "5282176f4ce75c8e386b78471cf7093a2b40f039",
+        "main": "92b8c398338d67c595975d5ae302ad17f371698a",
+        "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+        "owner_go": "Explicit current Owner GO for one fresh G3 execution and one normal reset each board",
+        "runner": {
+          "name": "gp002_g3_fresh_only_s17.py",
+          "bytes": 60819,
+          "sha256": "2ad21f8f7ca16530200cc4401213fa9f47f258564905216f66c64f95e0491529",
+          "base_sha256": "57050f9b16a2beaa4f1d30c7e93a52e43107c703168f409961b2f76b4d829e86",
+          "base_bytes": 60089,
+          "delivery": "Private conversation download; includes private evidence pins",
+          "audit": "53 existing top-level functions/classes identical by exact source-segment comparison; changed select_path/main, removed continue_session, added check_s16/new_session; constants/receipt/paths and prior preservation only. Capture and reset_and_readiness byte-identical function bodies; dormant original defensive CONTINUE parser branches retained, no reachable continuation launch.",
+          "validation": "Compile PASS; 23 focused changed-route/receipt/reset-boundary host checks PASS; no full rerun of S16 51 checks/280-slot fixture; no Windows/COM execution"
+        },
+        "path": "FRESH_ONLY",
+        "historical_sessions_excluded": [
+          "00000000",
+          "DAAE6FAF",
+          "E8CA3531",
+          "73477481",
+          "F27536F7"
+        ],
+        "prior_s16": "8 exact files pinned, actual manifest7/7; consumed STOP receipt and prior maps checked; original prior guards retained",
+        "output": "G3_FRESH_ONLY_S17_7351635322",
+        "archive": "G3_FRESH_ONLY_S17_EVIDENCE_PRIVATE.zip",
+        "remaining_flash_writes": 0,
+        "final": "Actual GP-IF-001 and SA Final Review pending Owner physical evidence",
+        "result": {
+          "archive": "G3_FRESH_ONLY_S17_EVIDENCE_PRIVATE.zip",
+          "archive_bytes": 235678,
+          "manifest": "46/46",
+          "historical_archive_pins": "56/56 independently matched",
+          "old_write_logs": "2/2 independently matched",
+          "other_original_standalone_pins": "9/11 original map entries not independently verified in this review; Owner preservation reported",
+          "runner_sha256_match": true,
+          "raw_bytes": {
+            "tx": 381591,
+            "rx": 317213
+          },
+          "parsed_lines": {
+            "tx": 2664,
+            "rx": 2620
+          },
+          "raw_event_coverage": "100% contiguous; zero incomplete tail; exact ordered logs and excluded events",
+          "expected_reset_excluded": {
+            "unclassified_pre_reset": 1128,
+            "rom": 10
+          },
+          "session": "8EBDE5FB",
+          "distance_m": 0.5,
+          "one_open_each": true,
+          "reset_evidence": "TX one ROM boot observed, RX operator-attested reset and same USB identity",
+          "runtime": "2/2 exact fresh banners and all-zero summaries",
+          "calibration": {
+            "centers": [
+              1947,
+              1914,
+              1924,
+              1903
+            ],
+            "low": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "high": [
+              4095,
+              4095,
+              4095,
+              4095
+            ],
+            "complete": 4
+          },
+          "physical": {
+            "actions": 31,
+            "pass": 31,
+            "admission_pass": true,
+            "overlap_s": [
+              1,
+              1.188
+            ],
+            "max_host_gap_ms": 204,
+            "max_device_gap_ms": 202,
+            "signs": {
+              "LX": 1,
+              "LY": -1,
+              "RX": 1,
+              "RY": -1
+            },
+            "exact_common_live": 474,
+            "exact_common_mismatches": 0,
+            "exact_common_nonneutral_or_button": 90
+          },
+          "normal": {
+            "first_seq": 8627,
+            "last_seq": 8907,
+            "slots": 281,
+            "tx_ms": 14000,
+            "ack": 281,
+            "rx_full_match": 281,
+            "joint": 281,
+            "ratio": 1,
+            "missing_slots": 0,
+            "rtt_ms": {
+              "min": 6,
+              "median": 9,
+              "p95_nearest_rank": 15,
+              "max": 23
+            },
+            "nonneutral_no_button": 51,
+            "button_only": 34,
+            "combo": 44,
+            "neutral": 152
+          },
+          "representative": {
+            "status": "4_OF_5_SUSTAINED",
+            "neutral": {
+              "first": 8627,
+              "last": 8705,
+              "tx_ms": 3900,
+              "rx_ms": 3902
+            },
+            "isolated_lx": {
+              "first": 8706,
+              "last": 8708,
+              "count": 3,
+              "tx_ms": 100,
+              "rx_ms": 104,
+              "status": "FAIL_1S",
+              "additional_coupled_lx_ly": 48
+            },
+            "b1": {
+              "first": 8778,
+              "last": 8810,
+              "count": 33,
+              "tx_ms": 1600,
+              "rx_ms": 1592
+            },
+            "combo": {
+              "first": 8820,
+              "last": 8863,
+              "count": 44,
+              "tx_ms": 2150,
+              "rx_ms": 2146
+            },
+            "release": {
+              "first": 8865,
+              "last": 8907,
+              "count": 43,
+              "tx_ms": 2100,
+              "rx_ms": 2102
+            }
+          },
+          "pause": {
+            "tx_ms": 2499,
+            "host_s": 2.5,
+            "slots": 50,
+            "seq": [
+              8908,
+              8957
+            ],
+            "section7_min_ms": 2000,
+            "runner_guard_ms": 2500,
+            "status": "ORIGINAL_STOP_PRESERVED_1MS_SHORT"
+          },
+          "stale": {
+            "age_ms": 450,
+            "seq": 8907,
+            "flags": 0,
+            "axes": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "buttons": 0,
+            "recover_seq": 8958,
+            "recover_rx_ms": 532673,
+            "trace_anchored": true
+          },
+          "capture": {
+            "host_seconds": 19.828,
+            "tx_records": 391,
+            "rx_records": 342,
+            "tx_slots": 391,
+            "tx_missing": 0,
+            "tx_sent_and_ack": 341,
+            "tx_paused": 50,
+            "rx_precapture_extra_seq": 8626,
+            "rx_joint_in_tx_capture": 341,
+            "historical_overflow": {
+              "tx": 8113,
+              "rx": 8061
+            },
+            "fresh_overflow": {
+              "tx": 0,
+              "rx": 0
+            },
+            "counter_reconciliation": "all remaining accounting guards pass offline; not full runner PASS",
+            "final_fault_drops_pending_zero": true
+          },
+          "original_stop": "pause duration/boundary invalid",
+          "additional_offline_fail": "formal exact representative state not sustained: LX TRAI - gat ngang, KHONG an xuong",
+          "commands": {
+            "tx": [
+              "info",
+              "status",
+              "cal center",
+              "cal finish",
+              "start 8EBDE5FB",
+              "status",
+              "capture",
+              "pause",
+              "resume",
+              "end",
+              "status",
+              "dump"
+            ],
+            "rx": [
+              "info",
+              "status",
+              "start 8EBDE5FB",
+              "status",
+              "capture",
+              "end",
+              "status",
+              "dump"
+            ]
+          },
+          "session_ended": true,
+          "remaining_flash_writes": 0
+        }
+      }
+    }
+  },
+  "task001_changes": 0,
+  "task001_reruns": 0,
+  "notes": [
+    "No peer/key changes; use existing private local_config.h.",
+    "150ms TX ACK deadline is a diagnostic accounting choice, not RF acceptance threshold; no retry.",
+    "Role runtime requires final target verification after map admission; no claim of physical or target PASS."
+  ],
+  "latest_main": "92b8c398338d67c595975d5ae302ad17f371698a"
+}

@@ -1,0 +1,18 @@
+{
+  "status": "SA_APPROVED_WITH_DOCUMENTARY_EXCEPTION",
+  "scope": "TASK-002 USB-only diagnostic bench",
+  "report_sha256": "d4ae935c54cb48c761f1e2857025b56bb9009801c87c40443d93d8e6db364259",
+  "report_git_blob": "0236e7b220b0621f6888c1b7400746b08c9b4d97",
+  "report_verification": "AI-SW local original SHA256 and git hash-object matched remote canonical tracked blob",
+  "sa_review_url": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7317129436",
+  "sa_reviewed_head": "716a64a81d14ee6e2b59fca25010f365b27514b4",
+  "latest_main": "5c36727fbb42ea20745628df418134b43ff138ed",
+  "design_sha": "08bb9e563f24b9d535ab03cfc4f81c8b68f56382",
+  "local_conditions": "Owner must confirm same unmodified hardware, no contradictory evidence, USB only, no actuators/flight PCB/2S, RX antenna, preserved original private config and backups; stop on discrepancy, heating or reset.",
+  "unverified": [
+    "actual continuity, voltage, resistance",
+    "exact as-built PCB revision",
+    "physical direction/centering/ranges and electrical button function until G3"
+  ],
+  "g2_authorization": "NOT_ISSUED"
+}
