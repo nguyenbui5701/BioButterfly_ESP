@@ -167,10 +167,10 @@
       }
     },
     "G2": {
-      "status": "CR001_RX_PARTITION_PASS_TX_OTA_SELECTION_PASS_RX_OTA_BOOT_PENDING",
+      "status": "CR001_BOTH_OTA_SELECTION_PASS_RX_BOOT_CHAIN_PENDING",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "TX app0 metadata selected; RX actual valid single OTA_0 2MiB fits new app; no partition migration indicated by capacity; app-only candidate both, not admitted before RX OTA and boot compatibility",
+      "manifest": "Both OTA metadata select app0 under pinned policy; actual capacities fit; RX boot-chain compatibility evidence still pending, no write admission",
       "installed_verification": {
         "source": "Owner pasted console; numeric exit codes not supplied",
         "tx": {
@@ -295,7 +295,7 @@
           "ota": {
             "offset": "0xE000",
             "length": 8192,
-            "read": "AUTHORIZED_NECESSARY_NOT_RUN"
+            "read": "PASS_CONSUMED_1_OF_1"
           },
           "boot_chain": "Existing TASK001 app same SDK worked; actual bootloader mismatch unresolved, actual boot version/header/security and selected app evidence pending. Normal boot observation first; bounded bootloader read only if needed per SA."
         },
@@ -306,8 +306,47 @@
           "consumed": 1
         },
         "conditional_reads": "Actual table-declared OTA <=0x2000 if necessary; bounded bootloader [0,0x8000) if needed after overlap check; Section 10 conditions",
-        "g2_review": "PENDING_RX_OTA_AND_BOOT_CHAIN_EVIDENCE",
-        "record": "evidence/G2_CR001_ADMISSION.md"
+        "g2_review": "PENDING_RX_BOOT_CHAIN_EVIDENCE_ONLY_AND_EXISTING_G1_LOGS_IF_AVAILABLE",
+        "record": "evidence/G2_CR001_ADMISSION.md",
+        "rx_ota": {
+          "status": "OFFLINE_PASS_METADATA_SELECTS_APP0_UNDER_PINNED_POLICY",
+          "read_exit": 0,
+          "bytes": 8192,
+          "read_seconds": 0.8,
+          "sha256_matches_existing_tx_and_task001_boot_app0": true,
+          "owner_rx_hash": "NOT_SUPPLIED_SEPARATELY",
+          "records": [
+            {
+              "sector": 0,
+              "seq": 1,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0x4743989a",
+              "crc_match": true,
+              "erased": false,
+              "tail_erased": true
+            },
+            {
+              "sector": 1,
+              "seq": 0,
+              "state": "0xffffffff UNDEFINED",
+              "crc": "0xffffffff",
+              "crc_match": true,
+              "erased": false,
+              "tail_erased": true
+            }
+          ],
+          "policy": "IDF v4.4.7: seq1 wins; (1-1)%1=0. Actual installed RX bootloader version/config and runtime boot selection not observed in this recovery.",
+          "slot": "ota_0",
+          "offset": "0x10000",
+          "capacity_bytes": 2097152,
+          "sector_range": "[0x10000,0xC8000)",
+          "read_consumed": 1,
+          "read_attempts_max": 1
+        },
+        "boot_evidence": {
+          "prior_task001": "RF3_original_capture.log and RF4/RX_raw.log show RX ROLE ready and SDK v4.4.7-dirty; host_console.sanitized.log confirms RX application banners, not actual bootloader version or loaded offset.",
+          "current": "Normal boot observation required if no existing sufficient boot log; bounded bootloader read only if necessary under Section 10; not yet run."
+        }
       }
     },
     "G3": {
