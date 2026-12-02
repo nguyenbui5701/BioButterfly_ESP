@@ -167,10 +167,36 @@
       }
     },
     "G2": {
-      "status": "PENDING_INSTALLED_LAYOUT_OTA_AND_FULL_G1_LOGS",
+      "status": "STOP_RX_INSTALLED_LAYOUT_MISMATCH",
       "authorization": "NOT_ISSUED",
       "writes": 0,
-      "manifest": "Exact owner build SHA and new images pinned, generated support files equal old, fit in generated app0; no flash authorization. Need minimal actual boot/partition/OTA evidence."
+      "manifest": "BLOCKED_RX_ACTUAL_LAYOUT; TX OTA selection pending; no combined write admission",
+      "installed_verification": {
+        "source": "Owner pasted console; numeric exit codes not supplied",
+        "tx": {
+          "chip": "ESP32-D0WD-V3 v3.1",
+          "port": "COM5",
+          "tool": "4.8.1",
+          "bootloader": "PASS_DIGEST_WITH_HEADER_PARAMETERS",
+          "partition": "PASS_DIGEST",
+          "ota_read": "PASS_REPORTED_8192_BYTES",
+          "ota_decode": "PENDING_FILE",
+          "selected_slot": "UNKNOWN"
+        },
+        "rx": {
+          "chip": "ESP32-C3 v0.4",
+          "port": "COM3",
+          "tool": "4.5.1",
+          "bootloader": "FAIL_DIGEST_MISMATCH",
+          "partition": "FAIL_DIGEST_MISMATCH",
+          "ota_read": "NOT_RUN",
+          "actual_layout": "UNKNOWN",
+          "cause": "UNCONFIRMED"
+        },
+        "persistent_write_commands": "NONE_OBSERVED",
+        "evidence": "evidence/G2_INSTALLED_LAYOUT_STOP.md",
+        "next": "SA focused G2-CR-001 disposition; analyze existing TX OTA data; RX minimal read-only actual partition inspection if approved"
+      }
     },
     "G3": {
       "status": "NOT_RUN"
