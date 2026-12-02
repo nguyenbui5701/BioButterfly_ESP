@@ -63,7 +63,7 @@ Mỗi AI phải bắt đầu bằng **[Design/AGENTS.md](AGENTS.md)**, sau đó 
 - **Điều khiển M0:** gamepad ESP-NOW là kế hoạch chủ sở hữu; UI WebSocket trên điện thoại trong design cũ hiện được xem như ý tưởng cũ, KHÔNG là nguồn điều khiển chính.
 - **File nguồn gốc** (STL/Gerber) chỉ được đính kèm ở cuộc trò chuyện, **chưa có trong repository**; các AI cần xin lại file/hashes, không đoán đường dẫn.
 
-**Tình trạng:** TASK_001_FUNCTIONAL_LINK_TEST_PASS / SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / MERGED / TASK_002_GAMEPAD_INPUT_MVP_FUNCTIONAL_PASS / STRICT_S17_STOP_RETAINED / OWNER_MERGE_PENDING.
+**Tình trạng:** TASK_001_FUNCTIONAL_LINK_TEST_PASS / SA_APPROVED_WITH_DOCUMENTARY_EXCEPTIONS / MERGED / TASK_002_GAMEPAD_INPUT_MVP_FUNCTIONAL_PASS / STRICT_S17_STOP_RETAINED / OWNER_MERGED.
 
 ## Lưu ý quan trọng về ảnh tùy chỉnh horn mới
 
@@ -84,4 +84,8 @@ Google Drive tham khảo **đã truy cập và kiểm tra được** các nhóm 
 
 **FULL_DESIGN_DRAFT / TASK_001_FUNCTIONAL_LINK_TEST_PASS.** SA nghiệm thu PR #1 tại HEAD e34c3251de7e45336852992477ec2b0c72cf5015 với ngoại lệ hồ sơ; [Final Review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/1#issuecomment-7315310481). File giao việc đã đóng, [lịch sử Task](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/3f7d272bf048307fe454d0d26fffb9a50830539f/Task/TASK-001-espnow-link-smoke.md) được giữ. Owner đã merge tại [694ce52](https://github.com/nguyenbui5701/BioButterfly_ESP/commit/694ce52ce25e6220335782e3ba4680f6110941ae). Không nạp lại firmware hoặc chạy lại test TASK-001; TASK-002 đã được duyệt riêng theo ADR-020. Xem giới hạn nghiệm thu tại [06_DECISIONS_AND_ROADMAP.md](06_DECISIONS_AND_ROADMAP.md).
 
-**TASK-002:** [21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md](21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md) — scoped design accepted on USB-only diagnostic bench, 31/31 physical actions and 281/281 exact normal packets; [final SA review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7352315480), [historical assignment](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/92b8c398338d67c595975d5ae302ad17f371698a/Task/TASK-002-gamepad-input-mvp.md). Two strict S17 exceptions retained; no unqualified runner PASS. Temporary Task retired; Owner merge pending at exact reviewed HEAD 2bd1f0fc7e2658c5d6ad98819761f6b9d1d78576. No remaining flash authority, hardware rerun or next task authorization.
+**TASK-002:** [21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md](21_GAMEPAD_INPUT_MVP_PRETASK_PLAN.md) — scoped design accepted on USB-only diagnostic bench, 31/31 physical actions and 281/281 exact normal packets; [final SA review](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7352315480), [historical assignment](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/92b8c398338d67c595975d5ae302ad17f371698a/Task/TASK-002-gamepad-input-mvp.md). Two strict S17 exceptions retained; no unqualified runner PASS. Temporary Task retired; Owner merge verified at 9765785eaa599376c246419125759331b39e79da (reviewed HEAD 2bd1f0fc7e2658c5d6ad98819761f6b9d1d78576). No remaining flash authority, hardware rerun or next task authorization.
+
+## TASK-003 next design gate
+
+[TASK-003 pretask proposal](https://github.com/nguyenbui5701/BioButterfly_ESP/blob/98f8840fc41dee1d3e430c635d41bbb326bbc742/Design/22_FLIGHT_COMMAND_SAFETY_PRETASK_PLAN.md) — **DESIGN_PROPOSED / OWNER_APPROVAL_PENDING**. Host-only flight-command mapping and deterministic RX safety kernel; virtual outputs only, no target build/flash/servo. No active implementation assignment until Owner explicitly approves this scope. TASK-001/002 frozen; no hardware rerun or previous write authority. Full product remains DRAFT.
