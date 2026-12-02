@@ -1,8 +1,8 @@
 {
   "receipt": "GP002-G3-SAME-SESSION-7349703381",
-  "status": "ISSUED_CONDITIONAL_NOT_RUN",
+  "status": "CONSUMED_STOP_OWNER_REPORTED_PENDING_RAW",
   "max_attempts": 1,
-  "consumed": 0,
+  "consumed": 1,
   "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7349703381",
   "reviewed_head": "f9a67283054b132dcc89573273adfc1b122ca7aa",
   "main": "59353e0df086754354508356a69beb6681ed0656",
@@ -27,5 +27,11 @@
   "capture": "pre summaries incl historical overflow; RX then TX capture; normal11s, pause2.5s, resume3s, end TX/drain/end RX, post status and dump; final offline reconciliation required",
   "remaining_flash_writes": 0,
   "forbidden": "no reset/info/start/calibration/flash/read_flash/rebuild/reprovision/restore/retry or actuator/PCB/2S",
-  "final": "GP-IF-001 and SA Final Review pending real evidence, no claim of final PASS"
+  "final": "GP-IF-001 and SA Final Review pending real evidence, no claim of final PASS",
+  "result": {
+    "source": "Owner conversation: RX USB unplugged/reconnected before subsequent run; BENCH_OK, distance 0.5m, STOP: tx invalid leading boundary fragment",
+    "scope": "passive admission STOP; no commands expected by runner flow, raw/result/receipt not yet independently inspected",
+    "cause": "leading fragment rejected by conservative parser; exact bytes and root cause unknown; separate known RX power continuity failure invalidates Section14 eligibility",
+    "next": "retrieve existing continuation ZIP offline only; SA disposition required for fresh G3-only session after controlled normal boot and RAM recalibration; no new flash, G2 rerun or automatic retry"
+  }
 }
