@@ -1,0 +1,34 @@
+{
+  "receipt": "GP002-G3-FRESH-ONLY-7351635322",
+  "status": "ISSUED_CONDITIONAL_NOT_RUN",
+  "consumed": 0,
+  "max_attempts": 1,
+  "sa_approval": "https://github.com/nguyenbui5701/BioButterfly_ESP/pull/2#issuecomment-7351635322",
+  "reviewed_head": "5282176f4ce75c8e386b78471cf7093a2b40f039",
+  "main": "92b8c398338d67c595975d5ae302ad17f371698a",
+  "build": "26505f1257cdd552a0bbcb717e370e480ce7449c",
+  "owner_go": "Explicit current Owner GO for one fresh G3 execution and one normal reset each board",
+  "runner": {
+    "name": "gp002_g3_fresh_only_s17.py",
+    "bytes": 60819,
+    "sha256": "2ad21f8f7ca16530200cc4401213fa9f47f258564905216f66c64f95e0491529",
+    "base_sha256": "57050f9b16a2beaa4f1d30c7e93a52e43107c703168f409961b2f76b4d829e86",
+    "base_bytes": 60089,
+    "delivery": "Private conversation download; includes private evidence pins",
+    "audit": "53 existing top-level functions/classes identical by exact source-segment comparison; changed select_path/main, removed continue_session, added check_s16/new_session; constants/receipt/paths and prior preservation only. Capture and reset_and_readiness byte-identical function bodies; dormant original defensive CONTINUE parser branches retained, no reachable continuation launch.",
+    "validation": "Compile PASS; 23 focused changed-route/receipt/reset-boundary host checks PASS; no full rerun of S16 51 checks/280-slot fixture; no Windows/COM execution"
+  },
+  "path": "FRESH_ONLY",
+  "historical_sessions_excluded": [
+    "00000000",
+    "DAAE6FAF",
+    "E8CA3531",
+    "73477481",
+    "F27536F7"
+  ],
+  "prior_s16": "8 exact files pinned, actual manifest7/7; consumed STOP receipt and prior maps checked; original prior guards retained",
+  "output": "G3_FRESH_ONLY_S17_7351635322",
+  "archive": "G3_FRESH_ONLY_S17_EVIDENCE_PRIVATE.zip",
+  "remaining_flash_writes": 0,
+  "final": "Actual GP-IF-001 and SA Final Review pending Owner physical evidence"
+}
