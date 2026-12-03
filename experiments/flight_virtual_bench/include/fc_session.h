@@ -20,6 +20,8 @@ public:
     std::size_t drain(std::array<Queued,queue_max>& out,bool& fault){Guard g(lock_);auto n=count_;for(std::size_t j=0;j<n;++j)out[j]=data_[j];count_=0;fault=overflow_;return n;}
 };
 enum class Phase { closed,hello,confirm,ready };
+// Local-only deadline check for a queued handshake response.
+bool phase_window(uint32_t now,uint32_t arrival,uint32_t since,uint32_t limit);
 struct Response { bool present=false; Wire wire{}; };
 struct Accepted { uint32_t seq=0,ms=0; uint64_t generation=0; gp::Frame frame{}; Wire wire{}; };
 struct BatchReport { Response response{}; std::array<Accepted,queue_max> accepted{}; std::size_t count=0; bool stop=false; uint32_t stop_latency=0; Wire stop_wire{}; };
@@ -35,6 +37,7 @@ public:
     void step_into(uint32_t now,const Queued*,std::size_t,bool queue_fault,BatchReport&);
     BatchReport step(uint32_t now,const Queued*,std::size_t,bool queue_fault=false);
     State snapshot() const;
+    bool handshake_send_allowed(uint32_t now,Kind kind) const;
     bool telemetry(uint32_t now,Wire&);
     fc::FC_STATE_V1 state() const{return kernel_.state();} Stamp stamp() const; Phase phase() const{return phase_;} uint32_t max_tick() const{return max_tick_;}
 };
@@ -46,7 +49,9 @@ class Tx {
 public:
     Tx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
     bool begin(uint32_t now,bool calibrated,Wire&); void end(); void tick(uint32_t now);
-    bool receive(uint32_t now,const uint8_t*,std::size_t,const Mac&,Response&);
+    bool receive(uint32_t now,uint32_t arrival,const uint8_t*,std::size_t,const Mac&,Response&);
+    bool receive(uint32_t now,const uint8_t* b,std::size_t n,const Mac& p,Response& r){return receive(now,now,b,n,p,r);}
+    bool handshake_send_allowed(uint32_t now,Kind kind) const;
     bool control(uint32_t now,const gp::Frame& actual,Wire&); bool monitor(uint32_t now,State&) const;
     Phase phase() const{return phase_;} uint64_t generation() const{return generation_;} uint32_t last_sent() const{return seq_;}
 };

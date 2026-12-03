@@ -1,6 +1,6 @@
 """Virtual bench monitor: offline parser; does not open a port or send input."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 MODES = ['BOOTING','DISARMED','ARMED_IDLE','ACTIVE','FAILSAFE_STOP','FAULT_LATCHED']
 BUTTONS = ['B1','B2','B3','B4','LSW','RSW']
@@ -39,7 +39,7 @@ def parse_state(line):
     if not s.flags&1 or s.requested[0]<0 or s.effective[0]<0: raise ValueError('health/range')
     if (s.last_seq==0)!=(s.age==0xffffffff): raise ValueError('age identity')
     if not known or not s.session:
-        if s.enable or s.effective!=(0,0) or s.mode==3: raise ValueError('unknown output')
+        if s.enable or s.effective!=(0,0) or s.mode in (2,3) or s.flags&6: raise ValueError('unknown output')
         return ms,None
     if not s.generation: raise ValueError('generation')
     if s.mode==3:
@@ -52,6 +52,10 @@ class Monitor:
     def __init__(self,session):
         if not 0<session<=0xffffffff: raise ValueError('expected session')
         self.session=session;self.views={};self.inputs={};self.clocks={};self.high={};self.errors=[]
+    def admit_session(self,session):
+        # Explicit trusted operator lifecycle only, never invoked by serial data.
+        if not 0<session<=0xffffffff: raise ValueError("expected session")
+        self.session=session;self.views.clear();self.inputs.clear();self.clocks.clear();self.high.clear()
     def feed(self,role,line,host_ms):
         tag=line.split(' ',1)[0]
         try:
@@ -63,7 +67,8 @@ class Monitor:
                 p=self.high.get(role)
                 if s is not None and p is not None:
                     if s.generation<p.generation or s.last_seq<p.last_seq: raise ValueError('reverse snapshot')
-                self._time(tag,ms,host_ms);self.views[role]=(host_ms,s)
+                if not self._time(tag,ms,host_ms): return False
+                self.views[role]=(host_ms,s)
                 if s is not None: self.high[role]=s
                 return True
             if tag in ('FC_TX','FC_RX_INPUT'):
@@ -71,7 +76,8 @@ class Monitor:
                 d=fields(line,'ms valid axes buttons '+('slot' if role=='TX' else 'last_seq'))
                 ms=uint(d['ms']);valid=uint(d['valid'],1);a=axes(d['axes'],4);b=uint(d['buttons'],63,16)
                 if not valid and (any(a) or b): raise ValueError('invalid input output')
-                self._time(tag,ms,host_ms);self.inputs[role]=(host_ms,(a,b) if valid else None);return True
+                if not self._time(tag,ms,host_ms): return False
+                self.inputs[role]=(host_ms,(a,b) if valid else None);return True
             return False # diagnostic markers handled separately by the held runbook
         except (ValueError,KeyError,IndexError):
             self.errors.append((role,tag));self.views.pop(role,None);self.inputs.pop(role,None);return False
@@ -79,11 +85,13 @@ class Monitor:
         if tag in self.clocks:
             old,arr=self.clocks[tag]
             if (ms-old)&0xffffffff>=0x80000000 or host<arr: raise ValueError('clock')
+            if ms==old: return False
         self.clocks[tag]=(ms,host)
+        return True
     def view(self,role,now):
         t,s=self.views.get(role,(0,None));age=now-t
-        if s is None or not 0<=age<TTL or (s.mode==3 and s.age+age>=TTL): return None
-        return s
+        if s is None or not 0<=age<TTL or (s.mode in (2,3) and s.age+age>=TTL): return None
+        return replace(s,age=min(0xffffffff,s.age+age)) if s.last_seq else s
     def render(self,now):
         lines=['BENCH_ONLY | MOCK HEALTH | VIRTUAL OUTPUT ONLY']
         for role in ('TX','RX'):

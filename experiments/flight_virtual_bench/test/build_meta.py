@@ -1,4 +1,9 @@
 Import("env")
-# Deliberate containment at I0 STOP. Never release this from a user flag,
-# local key file or a build command; a reviewed source change is required.
-raise RuntimeError("I0 STOP: I1 target build HELD pending focused SA disposition; no upload/COM/reset")
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(env.subst('$PROJECT_DIR'))/'test'))
+from i1_guard import admit_role
+role=env.subst('$PIOENV')
+if role not in ('fcl_tx','fcl_rx'): raise RuntimeError('I1 role not authorized')
+head=admit_role(role)
+env.Append(CPPDEFINES=[('FC_BUILD_SHA','\\"'+head+'\\"')])

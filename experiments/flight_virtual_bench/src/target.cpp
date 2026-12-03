@@ -117,7 +117,7 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
     auto c=take_completion();if(c.overflow||(c.present&&(!gate.busy||c.peer!=other||uint32_t(c.ms-gate.since)>=500||!gate.complete(c.ok))))fault("callback");else if(c.present)++mac_ok;if(!gate.tick(now))fault("callback_timeout");
     if(radio_ready&&!channel_ok())fault("channel");bool overflow=false;auto n=inbox.drain(batch,overflow);now=millis();
 #if defined(FCL_TX)
-    if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();if(!halted)for(std::size_t j=0;j<n;++j){Response r;if(endpoint.receive(batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r))queue_response(r);}if(was!=Phase::ready&&endpoint.phase()==Phase::ready){slots=Slots{};slots.start(now);paused=false;}
+    if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();if(!halted)for(std::size_t j=0;j<n;++j){Response r;if(endpoint.receive(now,batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r))queue_response(r);}if(was!=Phase::ready&&endpoint.phase()==Phase::ready){slots=Slots{};slots.start(now);paused=false;}
     if(!halted)input_poll(now);
 #else
     auto before=endpoint.state();auto phase_before=endpoint.phase();endpoint.step_into(now,batch.data(),n,overflow,report);auto& result=report;auto after=endpoint.state();const uint32_t safe=millis();inbox.publish(endpoint.stamp());queue_response(result.response);
@@ -133,7 +133,7 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
 #else
     command(cmd,now);
 #endif
-    }if(!halted&&pending.present&&!gate.busy){auto w=pending.wire;pending=Response{};send_wire(w,now);}
+    }if(!halted&&pending.present&&!gate.busy){auto w=pending.wire;pending=Response{};if(!endpoint.handshake_send_allowed(millis(),Kind(w[3])))fault("handshake_send_expired");else send_wire(w,millis());}
 #if defined(FCL_TX)
     if(!halted)tx_slot(now);
 #else

@@ -14,6 +14,12 @@ bool neutral(const gp::Frame& f){return !f.buttons&&std::all_of(f.axes,f.axes+4,
 uint8_t mode(fc::Mode m){switch(m){case fc::Mode::BOOTING:return 0;case fc::Mode::DISARMED:return 1;case fc::Mode::ARMED_IDLE:return 2;case fc::Mode::ACTIVE:return 3;case fc::Mode::FAILSAFE_STOP:return 4;case fc::Mode::FAULT_LATCHED:return 5;}return 255;}
 uint8_t reason(fc::Reason r){switch(r){case fc::Reason::boot:return 0;case fc::Reason::provisioned:return 1;case fc::Reason::invalidated:return 2;case fc::Reason::waiting:return 3;case fc::Reason::armed:return 4;case fc::Reason::control:return 5;case fc::Reason::stop:return 6;case fc::Reason::timeout:return 7;case fc::Reason::health:return 8;case fc::Reason::external:return 9;case fc::Reason::transport:return 10;case fc::Reason::queue:return 11;case fc::Reason::clock:return 12;case fc::Reason::cleared:return 13;case fc::Reason::recovered:return 14;}return 255;}
 }
+bool phase_window(uint32_t now,uint32_t arrival,uint32_t since,uint32_t limit){
+    return uint32_t(now-since)<limit&&uint32_t(arrival-since)<limit&&uint32_t(now-arrival)<half;
+}
+bool Rx::handshake_send_allowed(uint32_t now,Kind k) const{
+    return ((k==Kind::CHALLENGE&&phase_==Phase::confirm)||(k==Kind::READY&&phase_==Phase::ready&&!first_))&&uint32_t(now-phase_since_)<handshake_ms&&kernel_.state().mode!=fc::Mode::FAULT_LATCHED;
+}
 Stamp Rx::stamp() const{Stamp s;s.epoch=phase_==Phase::ready?epoch_:0;s.generation=kernel_.state().generation;return s;}
 bool Rx::current(const Packet& p) const{return p.tx==tn_&&p.rx==rn_&&session_of(p)==sid_;}
 bool Rx::begin(uint32_t now,bool bench_only){
@@ -44,7 +50,7 @@ void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow
     if(overflow||n>queue_max||(n&&!events)){kernel_.batch(now,health_,nullptr,0,true);return;}
     if(!bench_||phase_==Phase::closed)return;
     if(phase_!=Phase::ready){if(kernel_.state().mode==fc::Mode::FAULT_LATCHED){end(now);return;}
-        for(std::size_t j=0;j<n;++j){Packet p;if(!open(events[j].wire.data(),events[j].length,Role::TX,events[j].source,tx_,rx_,key_,p))continue;if(uint32_t(now-events[j].ms)>=handshake_ms)continue;
+        for(std::size_t j=0;j<n;++j){Packet p;if(!open(events[j].wire.data(),events[j].length,Role::TX,events[j].source,tx_,rx_,key_,p))continue;if(!phase_window(now,events[j].ms,phase_since_,phase_==Phase::hello?admission_ms:handshake_ms)||uint32_t(now-events[j].ms)>=handshake_ms)continue;
             if(phase_==Phase::hello&&p.kind==Kind::HELLO){if(challenge(p,now,result.response)||phase_==Phase::closed)break;}
             if(phase_==Phase::confirm&&p.kind==Kind::CONFIRM&&current(p)){confirm(p,now,result.response);break;}}
         return;
@@ -88,17 +94,27 @@ bool Tx::begin(uint32_t now,bool calibrated,Wire& w){
     tn_=n;tx_history_[tx_used_++]=n;phase_=Phase::hello;phase_since_=now;if(!reply(Kind::HELLO,w)){end();return false;}return true;
 }
 void Tx::end(){phase_=Phase::closed;tn_={};rn_={};sid_=seq_=last_state_seq_=last_state_ms_=0;generation_=0;has_state_=false;neutral_required_=true;latest_=State{};}
-bool Tx::fresh(uint32_t now) const{return phase_==Phase::ready&&has_state_&&uint32_t(now-last_state_ms_)<state_ms&&(latest_.mode!=3||uint32_t(now-last_state_ms_)<450-latest_.age);}
+bool Tx::handshake_send_allowed(uint32_t now,Kind k) const{
+    return ((k==Kind::HELLO&&phase_==Phase::hello)||(k==Kind::CONFIRM&&phase_==Phase::confirm))&&uint32_t(now-phase_since_)<handshake_ms;
+}
+bool Tx::fresh(uint32_t now) const{
+    const auto age=uint32_t(now-last_state_ms_);
+    return phase_==Phase::ready&&has_state_&&age<state_ms&&((latest_.mode!=2&&latest_.mode!=3)||(latest_.age<450&&age<450-latest_.age));
+}
 void Tx::tick(uint32_t now){if((phase_==Phase::hello||phase_==Phase::confirm)&&elapsed(now,phase_since_,handshake_ms))end();if(!fresh(now))neutral_required_=true;}
-bool Tx::receive(uint32_t now,const uint8_t* b,std::size_t n,const Mac& source,Response& response){
+bool Tx::receive(uint32_t now,uint32_t arrival,const uint8_t* b,std::size_t n,const Mac& source,Response& response){
     response=Response{};tick(now);Packet p;if(!open(b,n,Role::RX,source,rx_,tx_,key_,p))return false;
+    if((phase_==Phase::hello||phase_==Phase::confirm)&&!phase_window(now,arrival,phase_since_,handshake_ms))return false;
     if(phase_==Phase::hello&&p.kind==Kind::CHALLENGE&&p.tx==tn_&&rx_used_<history_max&&!seen(rx_history_,rx_used_,p.rx)){
         rn_=p.rx;rx_history_[rx_used_++]=rn_;sid_=session_of(p);phase_=Phase::confirm;phase_since_=now;response.present=reply(Kind::CONFIRM,response.wire);if(!response.present)end();return response.present;}
     if(phase_==Phase::confirm&&p.kind==Kind::READY&&current(p)){phase_=Phase::ready;generation_=p.generation;phase_since_=now;return true;}
     if(phase_!=Phase::ready||p.kind!=Kind::STATE||!current(p)||p.seq<=last_state_seq_||p.generation<generation_)return false;
     State s;if(!state_body(p,s)||s.last_seq>seq_||(has_state_&&s.last_seq<latest_.last_seq))return false;
+    const auto queued_age=uint32_t(now-arrival);
+    if(queued_age>=state_ms||(has_state_&&uint32_t(arrival-last_state_ms_)>=half)||uint32_t(arrival-phase_since_)>=half)return false;
+    if((s.mode==2||s.mode==3)&&queued_age>=450-s.age)return false;
     if(!fresh(now)||p.generation!=generation_)neutral_required_=true;
-    latest_=s;last_state_seq_=p.seq;last_state_ms_=now;generation_=p.generation;has_state_=true;return true;
+    latest_=s;last_state_seq_=p.seq;last_state_ms_=arrival;generation_=p.generation;has_state_=true;return true;
 }
 bool Tx::control(uint32_t now,const gp::Frame& actual,Wire& w){
     tick(now);if(phase_!=Phase::ready)return false;
@@ -109,7 +125,7 @@ bool Tx::control(uint32_t now,const gp::Frame& actual,Wire& w){
     Packet p=make(Kind::CONTROL,tn_,rn_,sid_,generation_);p.seq=f.seq;gp::Wire bytes{};gp::encode(f,bytes);std::copy(bytes,bytes+28,p.body.begin());if(!seal(p,Role::TX,tx_,rx_,key_,w))return false;
     seq_=f.seq;if(!stop&&neutral(actual))neutral_required_=false;return true;
 }
-bool Tx::monitor(uint32_t now,State& s) const{s=State{};if(!fresh(now))return false;if(latest_.mode==3&&uint32_t(now-last_state_ms_)>=450-latest_.age)return false;s=latest_;return true;}
+bool Tx::monitor(uint32_t now,State& s) const{s=State{};if(!fresh(now))return false;s=latest_;if(s.last_seq){const uint64_t age=uint64_t(s.age)+uint32_t(now-last_state_ms_);s.age=uint32_t(std::min<uint64_t>(age,UINT32_MAX));}return true;}
 bool Slots::due(uint32_t now){if(!started||uint32_t(now-next)>=half)return false;uint32_t count=uint32_t(now-next)/50+1;scheduled+=count;skipped+=count-1;next+=count*50;return true;}
 bool SendGate::start(uint32_t now){if(busy||fault)return false;busy=true;since=now;return true;}
 bool SendGate::complete(bool ok){if(!busy||!ok){fault=true;busy=false;return false;}busy=false;return true;}
