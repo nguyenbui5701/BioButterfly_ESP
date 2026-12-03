@@ -1,0 +1,2 @@
+python experiments/flight_command_safety/test/run_host.py
+EXIT 0

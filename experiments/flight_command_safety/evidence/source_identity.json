@@ -1,0 +1,26 @@
+{
+  "flight_command_safety/src/fc_safety.cpp": {
+    "git_blob": "bc6100fc5269e0bd35c71832e772ac9367c4d551",
+    "sha256": "b8f6323d89c3f1cfd969a8524f1683d9e541172628f0b1a5289207c1a571245a"
+  },
+  "flight_command_safety/test/test_fc.cpp": {
+    "git_blob": "23f2e81a6c69c5ae5000d4862be7eb50764ece14",
+    "sha256": "a3cf95ca832a6db37a26e900703a7819671055cb459b8b24bd59889f336a4a82"
+  },
+  "gamepad_input/src/gp_protocol.cpp": {
+    "git_blob": "722400d7c10c090066aa4107857bd64334ec20c8",
+    "sha256": "0816fa37ca685b7cd9aa4f57936ee0ab43846c3d9c34559b78fe31e9b77a36b8"
+  },
+  "flight_command_safety/include/fc_safety.h": {
+    "git_blob": "a2631d2bf22db4d39238dbc90cd8b9290156fc42",
+    "sha256": "895bbb7d5a7e0b07a753f93f85fa0e966e3a0fb000fce1c56a998c79c87fcb25"
+  },
+  "gamepad_input/include/gp_protocol.h": {
+    "git_blob": "5790b6d8ac7d491854e6dde23ba9ff3189390db1",
+    "sha256": "73b333db82cd2aa682ce595f2f143e8ef282cb5f1a0a5b5ee40704969daa4aa9"
+  },
+  "flight_command_safety/test/run_host.py": {
+    "git_blob": "9f44b0c411cd96a546e2ccda960ff5987ce48ffc",
+    "sha256": "f164302d5b34944777b172a316b048e54b883b4ea7a1611311d347b8f1d3a3f9"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "fc_safety.cpp": {
+    "lines_executed": 91,
+    "lines_total": 91,
+    "branch_edges_taken": 255,
+    "branch_edges_total": 312
+  },
+  "fc_safety.h": {
+    "lines_executed": 1,
+    "lines_total": 1,
+    "branch_edges_taken": 0,
+    "branch_edges_total": 0
+  },
+  "gp_protocol.cpp": {
+    "lines_executed": 30,
+    "lines_total": 57,
+    "branch_edges_taken": 57,
+    "branch_edges_total": 122
+  },
+  "test_fc.cpp": {
+    "lines_executed": 124,
+    "lines_total": 124,
+    "branch_edges_taken": 570,
+    "branch_edges_total": 1039
+  }
+}

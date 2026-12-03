@@ -1,0 +1,1 @@
+Development compile-only preflight (before mandatory C0-C3 execution), g++ 14.2.0, -std=c++11 -Wall -Wextra -Werror -pedantic: src/fc_safety.cpp compiled; test/test_fc.cpp rejected -Wmisleading-indentation at frame() one-line for/return. No test executable run. Corrected by placing return on separate line. No acceptance threshold or kernel behavior changed.
