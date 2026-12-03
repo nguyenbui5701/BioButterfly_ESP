@@ -5,7 +5,9 @@
 #include <openssl/crypto.h>
 #elif defined(ARDUINO)
 #include <mbedtls/md.h>
+extern "C" {
 #include <mbedtls/constant_time.h>
+}
 #else
 #error Select an approved crypto backend
 #endif
