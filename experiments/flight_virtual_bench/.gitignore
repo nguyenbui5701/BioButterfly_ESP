@@ -1,0 +1,10 @@
+.pio/
+include/local_config.h
+include/fc_app_key.h
+evidence/local/
+__pycache__/
+*.bin
+*.elf
+*.map
+*.key
+*.pem

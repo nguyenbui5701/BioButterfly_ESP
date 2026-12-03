@@ -1,0 +1,5 @@
+COMMAND g++ -std=c++11 -Wall -Wextra -Werror -pedantic -O0 -g -fsanitize=address,undefined -fno-pie -no-pie -DFCL_HOST -Iinclude -I../gamepad_input/include -I../flight_command_safety/include src/fc_link.cpp src/fc_crypto.cpp src/fc_session.cpp test/test_session.cpp ../gamepad_input/src/gp_protocol.cpp ../flight_command_safety/src/fc_safety.cpp -lcrypto -pthread -o /tmp/fcl004/session_final
+EXIT=0
+COMMAND /tmp/fcl004/session_final
+SESSION PASS assertions=4366
+EXIT=0

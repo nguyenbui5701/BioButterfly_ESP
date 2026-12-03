@@ -1,0 +1,56 @@
+#pragma once
+#include "fc_link.h"
+#include "fc_safety.h"
+#include <array>
+namespace fcl {
+constexpr uint32_t admission_ms=10000, handshake_ms=2000, state_ms=450, tick_ms=10, stop_ms=50;
+constexpr std::size_t queue_max=32, history_max=32;
+struct Entropy { bool (*fill)(void*,uint8_t*,std::size_t); void* ctx; };
+struct Stamp { uint64_t epoch=0,generation=0; };
+struct Queued { Wire wire{}; Mac source{}; std::size_t length=0; uint32_t ms=0; Stamp stamp{}; };
+// Lock provides lock()/unlock(); the target supplies a FreeRTOS critical section.
+// All snapshot changes and enqueue timestamps are serialized by the same lock.
+template<class Lock> class Inbox {
+    Lock& lock_; Stamp published_{}; std::array<Queued,queue_max> data_{}; std::size_t count_=0; bool overflow_=false;
+    struct Guard { Lock& l; explicit Guard(Lock& a):l(a){l.lock();} ~Guard(){l.unlock();} };
+public:
+    explicit Inbox(Lock& l):lock_(l){}
+    void publish(Stamp s){Guard g(lock_);published_=s;}
+    template<class Clock> bool push(const uint8_t* b,std::size_t n,const Mac& source,Clock clock){Guard g(lock_);if(count_==queue_max){overflow_=true;return false;}Queued e;e.length=b?n:0;e.source=source;e.ms=clock();e.stamp=published_;if(b&&n==96)for(unsigned j=0;j<96;++j)e.wire[j]=b[j];data_[count_++]=e;return true;}
+    std::size_t drain(std::array<Queued,queue_max>& out,bool& fault){Guard g(lock_);auto n=count_;for(std::size_t j=0;j<n;++j)out[j]=data_[j];count_=0;fault=overflow_;return n;}
+};
+enum class Phase { closed,hello,confirm,ready };
+struct Response { bool present=false; Wire wire{}; };
+struct Accepted { uint32_t seq=0,ms=0; uint64_t generation=0; gp::Frame frame{}; Wire wire{}; };
+struct BatchReport { Response response{}; std::array<Accepted,queue_max> accepted{}; std::size_t count=0; bool stop=false; uint32_t stop_latency=0; Wire stop_wire{}; };
+class Rx {
+    Mac tx_,rx_; Key key_; Entropy entropy_; fc::Supervisor kernel_{}; fc::Health health_{};
+    Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,state_seq_=0,last_tick_=0,max_tick_=0;
+    uint64_t epoch_=0; bool tick_set_=false,first_=false,bench_=false;
+    std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::array<uint32_t,history_max> sid_history_{}; std::size_t used_=0; std::array<Packet,queue_max> work_{}; std::array<bool,queue_max> admitted_{};
+    bool current(const Packet&) const; bool reply(Kind,Response&); void expire(uint32_t); void clock(uint32_t); bool challenge(const Packet&,uint32_t,Response&); bool confirm(const Packet&,uint32_t,Response&);
+public:
+    Rx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
+    bool begin(uint32_t now,bool bench_only); void end(uint32_t now); void fault(uint32_t now); void transport_fault(uint32_t now); void restore_mock(uint32_t now); bool clear(uint32_t now);
+    void step_into(uint32_t now,const Queued*,std::size_t,bool queue_fault,BatchReport&);
+    BatchReport step(uint32_t now,const Queued*,std::size_t,bool queue_fault=false);
+    State snapshot() const;
+    bool telemetry(uint32_t now,Wire&);
+    fc::FC_STATE_V1 state() const{return kernel_.state();} Stamp stamp() const; Phase phase() const{return phase_;} uint32_t max_tick() const{return max_tick_;}
+};
+class Tx {
+    Mac tx_,rx_; Key key_; Entropy entropy_; Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,seq_=0,last_state_seq_=0,last_state_ms_=0; uint64_t generation_=0;
+    State latest_{}; bool has_state_=false,neutral_required_=true;
+    std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::size_t tx_used_=0,rx_used_=0;
+    bool reply(Kind,Wire&); bool current(const Packet&) const; bool fresh(uint32_t) const;
+public:
+    Tx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
+    bool begin(uint32_t now,bool calibrated,Wire&); void end(); void tick(uint32_t now);
+    bool receive(uint32_t now,const uint8_t*,std::size_t,const Mac&,Response&);
+    bool control(uint32_t now,const gp::Frame& actual,Wire&); bool monitor(uint32_t now,State&) const;
+    Phase phase() const{return phase_;} uint64_t generation() const{return generation_;} uint32_t last_sent() const{return seq_;}
+};
+// A fresh slot is never replayed. Missed slots remain in the denominator.
+struct Slots { uint32_t next=0; uint64_t scheduled=0,skipped=0; bool started=false; void start(uint32_t now){next=now;started=true;} bool due(uint32_t now); };
+struct SendGate { bool busy=false,fault=false; uint32_t since=0; bool start(uint32_t now); bool complete(bool ok); bool tick(uint32_t now); };
+}
