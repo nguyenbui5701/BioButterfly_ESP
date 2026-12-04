@@ -1,7 +1,7 @@
 """Phase-local semantic layer. No device operations. A valid fake archive is never physical I3 PASS."""
 from pathlib import Path
 import sys
-from obs_runtime import STAGES, RESETS, need, prefix, elapsed, MASK
+from obs_runtime import STAGES, RESETS, need, prefix, elapsed, MASK, uint
 from obs_witness import verify_witness
 from obs_order import verify_slots, verify_order
 
@@ -25,7 +25,19 @@ def clean_status(x):
 def local_safe(row):
     return row['enable']==0 and row['effective']==(0,0) and row['mode'] not in (2,3)
 
+def calibration(lines):
+    center=one(lines,'CAL_CENTER','TX');finish=one(lines,'CAL_RESULT','TX');axes=rows(lines,'CAL','TX')
+    values=tuple(uint(x,4095) for x in center['data']['raw'].split(','))
+    need(len(values)==4 and all(200<=v<=3895 for v in values),'calibration center range')
+    need(len(axes)==4 and center['boot']==finish['boot'] and center['journal_index']<finish['journal_index'],'calibration lifecycle')
+    # Axis rows may share the same serial chunk as CAL_RESULT; raw offsets break ties.
+    for x in axes:
+        d=x['data'];need(x['boot']==center['boot'] and center['end']<=x['start']<finish['start'] and uint(d['center'],4095)==values[uint(d['axis'],3)],'calibration center identity')
+    if rows(lines,'FC_BEGIN','TX'):
+        begin=one(lines,'FC_BEGIN','TX');need(finish['end']<=begin['start'] and finish['boot']==begin['boot'],'calibration before binding')
+
 def formal(lines,phase):
+    if phase=='tx_rebind':calibration(lines)
     old=_old();streams=[];brackets=[]
     for role in ('TX','RX'):
         start=one(lines,'FC_CAPTURE',role);end=one(lines,'FC_END',role);one(lines,'FC_TRACE_END',role);one(lines,'FC_BEGIN',role)
@@ -72,6 +84,16 @@ def challenge(lines,phase,resets):
     boot=one(lines,'FC_OBS_BOOT',role);need(boot['boot']!=r['old_boot'] and boot['journal_index']>r['index'],'actual new boot')
     outcome=verify_witness(lines,r,boot,role)
     em=[x['data'] for x in rows(lines,'FC_OBS_EMIT',peer) if x['boot']==r['peer_boot']]
+    # Retained peer dump must independently bind the contemporaneous RX acceptance.
+    trace=rows(lines,'FC_TRACE',peer);proof=[];sent=set()
+    for x in trace:
+        d=x['data'];need(x['boot']==r['peer_boot'],'reset peer trace boot')
+        if d['outcome'] in ('R','S'):
+            p=prefix(d['prefix'],5);need(p['session']==r['session'],'reset peer trace session')
+            if p['seq']==r['last_seq'] and p['generation']==r['generation']:proof.append(p)
+            if d['outcome']=='S':sent.add((p['prefix'],uint(d['ms'])))
+    need(len(proof)==1,'reset peer missing active CONTROL trace')
+    if peer=='TX':need(all((x['prefix'],x['sent_ms']) in sent for x in em),'peer CONTROL emission absent from trace')
     if role=='TX':
         need(any(x['journal_index']>r['index'] for x in rows(lines,'FC_STALE','RX')) and any(x['journal_index']>r['index'] and x['data']['mode']==4 and local_safe(x['data']) for x in rows(lines,'FC_OBS_LOCAL','RX')),'RX stale actual safe evidence')
     else:
@@ -90,7 +112,7 @@ def verify_through(archive,last):
         if phase=='admit':
             for role in ('TX','RX'):one(lines,'FC_OBS_BOOT',role)
             b=[x for x in rows(lines,'FC_OBS_LOCAL','RX') if x['data']['event']=='boot'];need(len(b)==1 and local_safe(b[0]['data']),'boot state');v={'status':'SEMANTIC_PASS'}
-        elif phase=='calibrate':one(lines,'CAL_RESULT','TX');v={'status':'SEMANTIC_PASS'}
+        elif phase=='calibrate':calibration(lines);v={'status':'SEMANTIC_PASS'}
         elif phase in FORMAL:
             v=formal(lines,phase);need(v['session'] not in sessions and v['pair'] not in pairs,'reused session evidence');sessions.add(v['session']);pairs.add(v['pair'])
         elif phase in RESETS:

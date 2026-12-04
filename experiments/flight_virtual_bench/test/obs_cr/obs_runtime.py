@@ -132,7 +132,7 @@ def parse(line,role):
     elif tag in ('FC_PAUSE','FC_RESUME'):need(role=='TX','pause role');uint(d['ms'])
     elif tag in ('FC_MOCK_FAULT','FC_MOCK_RESTORED','FC_MOCK_CLEAR','FC_TRANSITION'):need(role=='RX','RX marker role');uint(d['ms']);need(d.get('ok','1')=='1','mock clear')
     elif tag.startswith('CAL'):need(role=='TX' and d.get('ok','1')=='1' and d.get('complete','1')=='1','calibration')
-    elif 'ms' in d:uint(d['ms'])
+    elif 'ms' in d:d['ms']=uint(d['ms'])
     return tag,d
 
 class Monitor:
@@ -236,7 +236,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
                 peer='RX' if r=='TX' else 'TX';need(stage() in RESETS and RESETS[stage()]==r and opened[r] and opened[peer] and r not in [x['role'] for x in resets] and not outstanding and not reset_pending and peer in witness,'reset admission')
                 rx=monitor.view('RX','FC_OBS_LOCAL',last);tx=monitor.view('TX','FC_TX_STATE',last)
                 need(rx and tx and rx['mode']==tx['mode']==3 and rx['phase']==3 and rx['session']==tx['session'] and rx['generation']==tx['generation'],'contemporaneous raw active peer evidence')
-                need(r in boot and peer in boot,'reset boot identity');resets.append(dict(role=r,stage=stage(),old_boot=boot[r],peer_boot=boot[peer],session=rx['session'],generation=rx['generation'],host_ns=last,index=i));reset_pending.add(r);banner_seen.discard(r);monitor.boot(r,None);safe.pop(r,None)
+                need(r in boot and peer in boot,'reset boot identity');resets.append(dict(role=r,stage=stage(),old_boot=boot[r],peer_boot=boot[peer],session=rx['session'],generation=rx['generation'],last_seq=rx['last_seq'],host_ns=last,index=i));reset_pending.add(r);banner_seen.discard(r);monitor.boot(r,None);safe.pop(r,None)
                 for d in ('in','out'):
                     k=r,d
                     if buf[k]:need(d=='in','partial outbound command at reset');losses.append(dict(role=r,start=start[k],end=pos[k],sha256=sha(buf[k]),stage=stage()));buf[k]=b'';start[k]=pos[k]
@@ -344,7 +344,10 @@ class FakeRunner:
             for t,r,b in chunks:self.bytes(r,'in',b,t)
             result=self._check();need(role not in result['outstanding'],'missing command ack');return result
         except (ValueError,KeyError,TypeError):self.stopped=True;raise
-    def finish(self):return self._check(True)
+    def finish(self):
+        try:
+            need(not self.stopped and not self.transport.script,'unconsumed fake script or terminal runner');return self._check(True)
+        except (ValueError,KeyError,TypeError):self.stopped=True;raise
     def save_private_archive(self,folder):
         import json
         from pathlib import Path
