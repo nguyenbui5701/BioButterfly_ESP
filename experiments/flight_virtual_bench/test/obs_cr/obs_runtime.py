@@ -187,16 +187,24 @@ class Monitor:
         if dt<0 or dt>=450 or not row.get('known',row.get('valid',True)) or (row.get('mode') in (2,3) and row['age']+dt>=450):return None
         return dict(row,**({'age':min(MASK,row['age']+dt)} if 'age' in row else {}))
     def render(self,host_ns):
-        lines=['BENCH_ONLY | MOCK HEALTH | VIRTUAL OUTPUT ONLY']
+        return self.render_with_expiry(host_ns)[0]
+    def render_with_expiry(self,host_ns):
+        # Conservative snapshot horizon: the earliest displayed known row.
+        # Source observation time and original reported age, never render time.
+        lines=['BENCH_ONLY | MOCK HEALTH | VIRTUAL OUTPUT ONLY'];expiries=[]
         for role,tag,label in [('RX','FC_OBS_LOCAL','RX LOCAL ACTUAL'),('TX','FC_TX_STATE','TX REMOTE STATE'),('TX','FC_TX','TX PHYSICAL INPUT'),('RX','FC_RX_INPUT','RX ACCEPTED INPUT')]:
             r=self.view(role,tag,host_ns)
+            if r is not None:
+                source,t=self.rows[role,tag]
+                budget=450-source['age'] if source.get('mode') in (2,3) else 450
+                expiries.append(t+budget*1_000_000)
             if r is None:lines.append(label+' UNKNOWN (not observed zero)')
             elif 'mode' in r:lines.append(f"{label} {MODES[r['mode']]} reason={r['reason']} boot={self.boots[role]} session={r['session']:08x} generation={r['generation']} age={r['age']} requested={r['requested']} effective={r['effective']} enable={r['enable']} flags={r['flags']}")
             else:
                 axes=' '.join(f'{k}={v:+5}' for k,v in zip(('LX','LY','RX','RY'),r['axes']))
                 buttons=' '.join(k+('=ON' if r['buttons']&(1<<i) else '=OFF') for i,k in enumerate(('B1','B2','B3','B4','LSW','RSW')))
                 lines.append(f'{label} {axes} | {buttons} | '+(f"slot={r['slot']}" if role=='TX' else f"accepted_seq={r['last_seq']}"))
-        return '\n'.join(lines)
+        return '\n'.join(lines),min(expiries,default=host_ns)
 
 def passive_outcome(rejects, emissions, accepted, old_pair, reset_role, boot):
     """Exact matched prefix, not counter-only or absence-of-acceptance proof.

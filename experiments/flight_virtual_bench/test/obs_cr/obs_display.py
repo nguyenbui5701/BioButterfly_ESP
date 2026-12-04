@@ -3,6 +3,7 @@ import queue
 import threading
 from pathlib import Path
 import os
+import re
 
 
 class LatestDisplay:
@@ -41,10 +42,13 @@ def read_view(path,now_ns):
     try:
         with Path(path).open('rb') as f:raw=f.read(2050)
         if len(raw)>2049:return unknown
-        text=raw.decode('utf-8');first=text.splitlines()[0];prefix='Observed monotonic_ns='
-        if not first.startswith(prefix) or 'BENCH_ONLY | MOCK HEALTH | VIRTUAL OUTPUT ONLY' not in text:return unknown
-        t=int(first[len(prefix):].split(';',1)[0]);age=now_ns-t
-        return text if 0<=age<450_000_000 else unknown
+        text=raw.decode('utf-8');lines=text.splitlines()
+        if len(lines)<2 or lines[1]!='BENCH_ONLY | MOCK HEALTH | VIRTUAL OUTPUT ONLY':return unknown
+        meta=re.fullmatch(r'Observed monotonic_ns=([0-9]{1,20}); expires_monotonic_ns=([0-9]{1,20}); READ ONLY',lines[0])
+        if meta is None or type(now_ns) is not int:return unknown
+        rendered,expiry=map(int,meta.groups())
+        # A delayed or stalled writer cannot renew a source deadline.
+        return text if 0<=rendered<=now_ns<expiry<=rendered+450_000_000 else unknown
     except (OSError,ValueError,IndexError):return unknown
 
 

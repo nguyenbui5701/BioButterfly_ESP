@@ -76,7 +76,8 @@ class OperatorEngine:
         if self.display_at>=0 and now-self.display_at<200_000_000 and not self.display.failed:return
         self.display_at=now
         try:
-            text=f'Observed monotonic_ns={now}; view stale if not refreshed (450ms). READ ONLY\n'+result['monitor'].render(now)
+            body,expiry=result['monitor'].render_with_expiry(now)
+            text=f'Observed monotonic_ns={now}; expires_monotonic_ns={expiry}; READ ONLY\n'+body
             if self.display.offer(text):return
         except Exception:pass
         self.display_failed=True;self.note('monitor_fault',reason='display disabled; serial processing continues')
