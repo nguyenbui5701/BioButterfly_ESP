@@ -1,0 +1,76 @@
+"""Only affected source inventory/offline policy and exact gate evidence fixtures."""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import obs3_offline as offline
+from obs3_production import collect_source, collect_gates, common, read_json, sha, E, G, F, GATES, LocalContext
+from test_obs3_production import CollectorTests as BaseCollector
+
+class SourceTests(BaseCollector):
+    def ignore(self,pattern):
+        p=common(self.repo)/'info/exclude';p.parent.mkdir(parents=True,exist_ok=True)
+        with p.open('a') as f:f.write('\n'+pattern+'\n')
+    def test_ignored_project_lib(self):
+        self.ignore(E+'lib/');self.put(self.repo/E/'lib/local/src/shadow.cpp',b'extra');self.assertEqual(self.g('status','--porcelain'),'')
+        with self.assertRaisesRegex(ValueError,'extra ignored build input'):collect_source(self.repo,self.head)
+    def test_upstream_shadow_include_and_source(self):
+        for root in (G+'include',F+'src'):
+            with self.subTest(root=root):
+                self.ignore(root+'/shadow.h');p=self.repo/root/'shadow.h';self.put(p,b'shadow');self.assertEqual(self.g('status','--porcelain'),'')
+                with self.assertRaisesRegex(ValueError,'extra ignored build input'):collect_source(self.repo,self.head)
+                p.unlink()
+    def test_override_file(self):
+        self.ignore(E+'platformio_override.ini');self.put(self.repo/E/'platformio_override.ini',b'override');self.assertEqual(self.g('status','--porcelain'),'')
+        with self.assertRaisesRegex(ValueError,'PIO override'):collect_source(self.repo,self.head)
+    def test_ignored_path_alias(self):
+        self.ignore(E+'lib');target=self.parent/'outside';target.mkdir();p=self.repo/E/'lib'
+        try:p.symlink_to(target,target_is_directory=True)
+        except OSError:self.skipTest('symlink unavailable on fixture host')
+        self.assertEqual(self.g('status','--porcelain'),'')
+        with self.assertRaisesRegex(ValueError,'path alias'):collect_source(self.repo,self.head)
+    def test_hardlink_source_alias(self):
+        src=self.repo/E/'platformio.ini';os.link(src,self.parent/'alias.ini')
+        with self.assertRaisesRegex(ValueError,'hardlink path alias'):collect_source(self.repo,self.head)
+    def test_stale_local_libdeps(self):
+        self.put(self.repo/E/'.pio/libdeps/fcl_tx/local/shadow.h',b'override');self.assertEqual(self.g('status','--porcelain'),'')
+        with self.assertRaisesRegex(ValueError,'unsupported local libdeps'):collect_source(self.repo,self.head)
+    def test_gate_manifest_path(self):
+        rel=E+'evidence/local/OBS3_QUAL/fixture.log';p=self.repo/rel;self.put(p,b'fixture completed invocation\n');g=dict(status='PASS',command='fixture',exit=0,log=rel,sha256=sha(p));m=dict(schema='OBS3_GATE_EVIDENCE_V1',head=self.head,gates={k:dict(g) for k in GATES});f=self.parent/'gate-fixture.json';f.write_text(json.dumps(m));self.assertEqual(collect_gates(self.repo,self.head,f),m)
+        m['gates']['D01']['log']=E+'test/../evidence/local/OBS3_QUAL/fixture.log';f.write_text(json.dumps(m))
+        with self.assertRaisesRegex(ValueError,'gate log path'):collect_gates(self.repo,self.head,f)
+    def test_actual_context_offline_missing_before_admission(self):
+        ctx=LocalContext(self.repo,self.head,self.prior,self.original,self.core,self.parent/'gate-fixture.json')
+        with self.assertRaisesRegex(ValueError,'offline prerequisite missing'):ctx.observe()
+
+class OfflineTests(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.root=Path(t.name);self.core=self.root/'core';self.core.mkdir();self.head='a'*40;self.policy=self.root/'OBS3_OFFLINE_POLICY.log';self.policy.write_bytes(b'fixture OS policy evidence');self.contract=self.root/'OBS3_OFFLINE_ENV.json';self.tools=dict(python='fixture',git='fixture',platformio='fixture',path=[str(self.root)]);self.m=dict(schema='OBS3_OFFLINE_ENV_V1',head=self.head,core=str(self.core),network_boundary='OWNER_ENFORCED_OS_EGRESS_DENY_ALL_PROCESS_TREE',sdk_policy='OWNER_ENFORCED_SDK_READ_ONLY_NO_INSTALL_UPDATE',policy_evidence_sha256=sha(self.policy),tools=self.tools)
+    def collect(self):return offline.collect_offline(self.root,self.head,self.core,read_json,lambda _:self.fail('unexpected real process'))
+    def test_missing_contract(self):
+        with self.assertRaisesRegex(ValueError,'offline prerequisite missing'):self.collect()
+    def test_policy_and_tool_pins(self):
+        self.contract.write_text(json.dumps(self.m))
+        with patch.object(offline,'observe_tools',return_value=self.tools):self.assertEqual(self.collect(),self.m)
+        with patch.object(offline,'observe_tools',return_value=dict(self.tools,path=['changed'])):
+            with self.assertRaisesRegex(ValueError,'tool environment changed'):self.collect()
+        self.policy.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError,'policy evidence identity'):self.collect()
+    def test_network_and_install_policy(self):
+        for k in ('network_boundary','sdk_policy'):
+            self.contract.write_text(json.dumps(dict(self.m,**{k:'UNENFORCED'})))
+            with self.assertRaisesRegex(ValueError,'offline policy required'):self.collect()
+    def test_override_environment(self):
+        for k in ('PLATFORMIO_EXTRA_CONFIGS','PLATFORMIO_LIB_EXTRA_DIRS','PYTHONPATH','CPATH','GIT_WORK_TREE','SCONSFLAGS','SCONS_CONFIG'):
+            with patch.dict(os.environ,{k:'fixture-override'}):
+                # SCONSFLAGS is also a direct SCons override, not just SCONS_.
+                with self.assertRaisesRegex(ValueError,'unsupported tool override'):offline.reject_overrides(self.core)
+    def test_observed_tool_package_pins(self):
+        py=self.root/'bin/python.exe';git=self.root/'bin/git.exe';py.parent.mkdir();py.write_bytes(b'python');git.write_bytes(b'git');pkg=self.root/'site/platformio';pkg.mkdir(parents=True);module=pkg/'__init__.py';module.write_bytes(b'pio');(pkg/'runner.py').write_bytes(b'runner')
+        for n in ('toolchain-xtensa-esp32','toolchain-riscv32-esp'):(self.core/'packages'/n/'bin').mkdir(parents=True)
+        def run(args):self.assertEqual(args[1:4],['-I','-B','-c']);return json.dumps([str(module),'fixture-version'])
+        with patch.object(offline.sys,'executable',str(py)),patch.object(offline.shutil,'which',return_value=str(git)):
+            a=offline.observe_tools(self.core,run);self.assertEqual(a['platformio']['package_files'],2);(pkg/'runner.py').write_bytes(b'mutation');b=offline.observe_tools(self.core,run);self.assertNotEqual(a['platformio']['package_sha256'],b['platformio']['package_sha256'])
+if __name__=='__main__':unittest.main(verbosity=2)

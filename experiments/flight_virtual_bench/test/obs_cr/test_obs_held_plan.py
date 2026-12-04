@@ -1,8 +1,10 @@
 """Exact HELD recipe, synthetic backend only. No OS/device API or real pilot."""
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from obs_operator import OperatorEngine, held_plan, reopen_operator, NS
+from obs_display import LatestDisplay
 from obs_bound_runner import audit
 from test_obs_campaign import Campaign, wire, ROLES, MASK
 from test_obs_operator import Clock, Replay, PORTS
@@ -24,7 +26,7 @@ class Scenario(Campaign):
     def begin(self):
         self.t+=100;self.sid+=1;self.slots=dict.fromkeys(ROLES,0);self.trace={r:[] for r in ROLES};self.last=0;self.seq=0;self.mode=1;self.reason=1
         self.cmd('RX','bench start','FC_BEGIN role=RX BENCH_ONLY=1');self.gen+=1;self.row('pre_ready',1,1,2,0,MASK)
-        self.cmd('TX','begin','FC_BEGIN role=TX');self.t+=10;self.gen+=1;self.tx_gen=self.gen;self.row('ready',3,1,1,0,MASK);self.raw('TX',self.state('TX',1,1,0,MASK))
+        self.cmd('TX','begin','FC_BEGIN role=TX');self.t+=10;self.gen+=1;self.tx_gen=self.gen;self.row('ready',3,1,1,0,MASK);self.tx_authority(4);self.raw('TX',self.state('TX',1,1,0,MASK))
         for r in ROLES:self.status(r,3)
         self.human('NEUTRAL');self.cmd('RX','capture',self.anchor('RX','start'),f'FC_CAPTURE role=RX ms={self.ms("RX")}');self.cmd('TX','capture',self.anchor('TX','start'),f'FC_CAPTURE role=TX ms={self.ms("TX")}')
     def arm_motion(self):self.arm();self.motion()
@@ -126,11 +128,11 @@ class Human:
 class Tests(unittest.TestCase):
     def run_plan(self,exposure):
         c=Scenario(exposure).build();clock=Clock(c.actions[0][-1]);backend=PlanReplay(clock,c);human=Human(clock,c.prompts,backend)
-        modes={'TX':'same_handle','RX':'reenumerate'};e=OperatorEngine(backend,clock,human,BUILDS,PORTS,modes)
+        modes={'TX':'same_handle','RX':'reenumerate'};seen=threading.Event();display=LatestDisplay(lambda text:seen.set() if 'BENCH_ONLY' in text else None);e=OperatorEngine(backend,clock,human,BUILDS,PORTS,modes,display=display)
         try:r=e.execute(held_plan(modes))
         except Exception:
             print('phase',e.phase_name,'clock',clock.t,'last',e.timeline[-5:],'next',backend.script[:1] and backend.script[0][:2]);raise
-        self.assertEqual(r['semantic']['status'],'SEMANTIC_FIXTURE_PASS' if exposure else 'INCONCLUSIVE');self.assertEqual(r['transport']['epochs'],{'TX':1,'RX':2});self.assertFalse(backend.script);self.assertFalse(backend.schedule);self.assertFalse(backend.deferred);self.assertFalse(human.prompts)
+        self.assertEqual(r['semantic']['status'],'SEMANTIC_FIXTURE_PASS' if exposure else 'INCONCLUSIVE');self.assertEqual(r['transport']['epochs'],{'TX':1,'RX':2});self.assertFalse(backend.script);self.assertFalse(backend.schedule);self.assertFalse(backend.deferred);self.assertFalse(human.prompts);self.assertTrue(seen.wait(1));self.assertFalse(e.display_failed)
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'archive';e.save(p);self.assertEqual(reopen_operator(p,BUILDS,PORTS)['semantic'],r['semantic'])
     def test_exact_held_plan(self):self.run_plan(True)

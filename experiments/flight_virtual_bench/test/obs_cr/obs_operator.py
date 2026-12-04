@@ -11,6 +11,8 @@ from pathlib import Path
 from obs_runtime import ROLES, STAGES, RESETS, ACK, MAX_STREAM, MAX_EVENTS, need, sha, index_archive_v2
 from obs_bound_runner import audit, COMMAND_SECONDS, NS
 from obs_reopen import reopen, MAX_JOURNAL_BYTES
+from obs_transactions import TX_KINDS, audit_transactions
+from obs_display import LatestDisplay, file_writer
 
 POLL_NS=10_000_000
 IDENTITY_FIELDS={'port','vid','pid','serial','location','interface'}
@@ -60,13 +62,24 @@ def physical_entrypoint(receipt_path=None):
 
 
 class OperatorEngine:
-    def __init__(self,backend,clock,operator,builds,expected_ports,reset_modes=None):
+    def __init__(self,backend,clock,operator,builds,expected_ports,reset_modes=None,display=None):
         need(set(expected_ports)==set(ROLES),'role device inventory');self.expected={r:dict(v) for r,v in expected_ports.items()};self.expected_keys={r:identity(v) for r,v in self.expected.items()};need(len(set(self.expected_keys.values()))==2 and len({v['port'] for v in self.expected.values()})==2,'duplicate role identity')
         self.reset_modes=dict(reset_modes or {r:'reenumerate' for r in ROLES});need(set(self.reset_modes)==set(ROLES) and all(x in ('same_handle','reenumerate') for x in self.reset_modes.values()),'reset policy');self.backend=backend;self.clock=clock;self.operator=operator;self.builds=dict(builds);self.streams={(r,d):b'' for r in ROLES for d in ('in','out')};self.events=[];self.bound=[];self.timeline=[];self.opened={};self.epoch=dict.fromkeys(ROLES,0);self.stopped=False;self.phase_name=None;self.last_ns=-1;self.cached=None;self.cached_n=-1
+        need(display is None or type(display) is LatestDisplay,'bounded monitor sink');self.display=display;self.display_at=-1;self.display_failed=False;self.command_id=0
     def now(self):
         t=self.clock.now_ns();need(type(t) is int and t>=self.last_ns,'operator clock reversal');self.last_ns=t;return t
-    def note(self,kind,**kw):
-        need(len(self.timeline)<MAX_EVENTS,'operator timeline bound');self.timeline.append(dict(kind=kind,host_ns=self.now(),event_count=len(self.events),**kw))
+    def note(self,kind,at_ns=None,**kw):
+        t=self.now() if at_ns is None else at_ns
+        need(len(self.timeline)<MAX_EVENTS and (not self.timeline or t>=self.timeline[-1]['host_ns']),'operator timeline bound/clock');self.timeline.append(dict(kind=kind,host_ns=t,event_count=len(self.events),**kw))
+    def display_poll(self,result,now):
+        if self.display is None or self.display_failed:return
+        if self.display_at>=0 and now-self.display_at<200_000_000 and not self.display.failed:return
+        self.display_at=now
+        try:
+            text=f'Observed monotonic_ns={now}; view stale if not refreshed (450ms). READ ONLY\n'+result['monitor'].render(now)
+            if self.display.offer(text):return
+        except Exception:pass
+        self.display_failed=True;self.note('monitor_fault',reason='display disabled; serial processing continues')
     def check(self,complete=False,now=None):
         if complete or self.cached_n!=len(self.events):
             self.cached=index_archive_v2(self.streams,self.events,self.builds,complete);self.cached_n=len(self.events)
@@ -110,7 +123,7 @@ class OperatorEngine:
             if r in self.opened:
                 self.observed(r);raw=self.backend.read(r,8192);need(type(raw) is bytes,'read type');self.now()
                 if raw:self.record(r,'in',raw)
-        return self.check(now=self.now())
+        result=self.check(now=self.now());self.display_poll(result,self.now());return result
     def wait_until(self,until):
         need(type(until) is int and until>=self.now(),'wait deadline')
         while self.now()<until:self.poll();self.clock.wait_until(min(until,self.now()+POLL_NS))
@@ -147,19 +160,48 @@ class OperatorEngine:
     def wait_ms(self,ms):
         need(type(ms) is int and 0<=ms<=60000,'operator wait bound');return self.wait_until(self.now()+ms*1_000_000)
     def command(self,role,cmd):
-        # Admission check on hypothetical complete command before sending any
-        # bytes. Actual evidence is recorded only for bytes really written.
+        # Validate the whole proposed command before any write. One absolute
+        # deadline includes all partial writes, polls and observed ACK processing.
         need(not self.stopped and role in self.opened and cmd in ACK,'operator command');raw=(cmd+'\n').encode();k=role,'out';t=self.now();o=self.observed(role);e=dict(index=len(self.events),host_ns=t,role=role,kind='bytes',direction='out',offset=len(self.streams[k]),n=len(raw),sha256=sha(raw));ss=dict(self.streams);ss[k]+=raw
         r=index_archive_v2(ss,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t,operator=True)
-        deadline=t+COMMAND_SECONDS[cmd]*NS;offset=0
-        while offset<len(raw):
-            need(self.now()<=deadline,'write timeout');n=self.backend.write(role,raw[offset:]);need(type(n) is int and 0<=n<=len(raw)-offset,'write progress');self.now();need(self.now()<=deadline,'write timeout')
-            if n:self.record(role,'out',raw[offset:offset+n]);offset+=n
-            else:self.poll();self.clock.wait_until(min(deadline+1,self.now()+POLL_NS))
-        while True:
-            result=self.poll()
-            if role not in result['outstanding']:return result
-            need(self.now()<deadline,'command timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
+        deadline=t+COMMAND_SECONDS[cmd]*NS;offset=0;self.command_id+=1;cid=self.command_id;first=len(self.events);base=len(self.streams[k])
+        self.note('command_intent',at_ns=t,id=cid,role=role,command=cmd,offset=base,deadline_ns=deadline)
+        stage='write'
+        try:
+            while offset<len(raw):
+                need(self.now()<=deadline,'write timeout');o=self.observed(role);need(self.now()<=deadline,'write timeout')
+                # Reserve evidence capacity before touching the transport.
+                need(len(self.timeline)+5<MAX_EVENTS and len(self.events)<MAX_EVENTS and base+len(raw)<=MAX_STREAM,'write evidence bound')
+                part=raw[offset:];attempt_at=self.now();need(attempt_at<=deadline,'write timeout');self.note('write_attempt',at_ns=attempt_at,id=cid,offset=base+offset,offered=len(part),sha256=sha(part))
+                try:
+                    n=self.backend.write(role,part);need(type(n) is int and 0<=n<=len(part),'write progress')
+                except BaseException as exc:
+                    self.note('write_unknown',id=cid,offset=base+offset,reason=type(exc).__name__);raise
+                # Capture the actual returned positive extent BEFORE deadline,
+                # identity recheck or parser rejection. Never invent extent.
+                returned=self.clock.now_ns();i=None
+                if n:
+                    i=len(self.events);chunk=part[:n];self.streams[k]+=chunk
+                    self.events.append(dict(index=i,host_ns=returned,role=role,kind='bytes',direction='out',offset=base+offset,n=n,sha256=sha(chunk)));self.bound.append(o)
+                need(type(returned) is int and returned>=self.last_ns,'write return clock reversal');self.last_ns=returned
+                self.note('write_result',at_ns=returned,id=cid,offset=base+offset,n=n,journal_index=i);offset+=n
+                need(returned<=deadline,'write timeout');need(self.observed(role)==o,'write handle changed')
+                self.check(now=self.now())
+                if not n:
+                    self.poll();need(self.now()<deadline,'write timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
+            stage='ack'
+            while True:
+                result=self.poll();observed=self.now()
+                if role not in result['outstanding']:
+                    hits=[x for x in result['lines'] if x['role']==role and x['direction']=='in' and x['journal_index']>=first and x['tag']==ACK[cmd]];need(len(hits)==1,'command ACK identity');a=hits[0]
+                    self.note('command_ack',at_ns=observed,id=cid,journal_index=a['journal_index'],start=a['start'],end=a['end'],tag=a['tag'],accepted=observed<=deadline)
+                    need(observed<=deadline,'command timeout');return result
+                need(observed<deadline,'command timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
+        except BaseException as exc:
+            now=self.now()
+            if now>=deadline:self.note('command_timeout',at_ns=now,id=cid,deadline_ns=deadline,reason=stage)
+            else:self.note('command_abort',at_ns=now,id=cid,reason=type(exc).__name__)
+            raise
     def prompt(self,action,timeout_s):
         need(not self.stopped and type(timeout_s) is int and 0<timeout_s<=60,'operator prompt bound');deadline=self.now()+timeout_s*NS;self.note('operator_request',action=action,deadline_ns=deadline);self.operator.request(action)
         while True:
@@ -186,28 +228,35 @@ class OperatorEngine:
             name=r+'_'+d+'.raw';(raw/name).write_bytes(b);manifest[name]=dict(bytes=len(b),sha256=sha(b))
         journal=json.dumps(dict(streams=manifest,events=self.events,builds=self.builds,stopped=self.stopped),indent=2).encode();(raw/'journal.json').write_bytes(journal)
         transport=json.dumps(dict(schema='OBS_OPERATOR_TRANSPORT_V1',journal_sha256=sha(journal),observations=self.bound),indent=2).encode();(root/'transport.json').write_bytes(transport)
-        (root/'timeline.json').write_text(json.dumps(dict(schema='OBS_OPERATOR_TIMELINE_V1',transport_sha256=sha(transport),events=self.timeline),indent=2),encoding='utf-8')
+        (root/'timeline.json').write_text(json.dumps(dict(schema='OBS_OPERATOR_TIMELINE_V2',transport_sha256=sha(transport),events=self.timeline),indent=2),encoding='utf-8')
 
 
 def reopen_operator(folder,builds,expected_ports,complete=True):
     root=Path(folder);need(root.is_dir() and not root.is_symlink() and set(p.name for p in root.iterdir())=={'raw','transport.json','timeline.json'},'operator archive inventory')
     def read(p):
         need(p.is_file() and not p.is_symlink() and p.stat().st_size<=MAX_JOURNAL_BYTES,'operator archive bound');return p.read_bytes()
-    j=read(root/'raw/journal.json');t=read(root/'transport.json');m=json.loads(t);timeline=json.loads(read(root/'timeline.json'));need(m['schema']=='OBS_OPERATOR_TRANSPORT_V1' and m['journal_sha256']==sha(j) and timeline['schema']=='OBS_OPERATOR_TIMELINE_V1' and timeline['transport_sha256']==sha(t),'operator archive identity')
-    raw=json.loads(j);events=raw['events'];last=-1;count=0;pending=None;deadline=None
-    need(set(raw['streams'])=={r+'_'+d+'.raw' for r in ROLES for d in ('in','out')},'operator raw inventory')
+    def decode(data):
+        def unique(pairs):
+            out={}
+            for k,v in pairs:need(k not in out,'duplicate operator archive key');out[k]=v
+            return out
+        return json.loads(data,object_pairs_hook=unique)
+    j=read(root/'raw/journal.json');t=read(root/'transport.json');m=decode(t);timeline=decode(read(root/'timeline.json'));need(set(m)=={'schema','journal_sha256','observations'} and set(timeline)=={'schema','transport_sha256','events'} and m['schema']=='OBS_OPERATOR_TRANSPORT_V1' and m['journal_sha256']==sha(j) and timeline['schema']=='OBS_OPERATOR_TIMELINE_V2' and timeline['transport_sha256']==sha(t),'operator archive identity')
+    raw=decode(j);need(set(raw)=={'streams','events','builds','stopped'} and type(raw['stopped']) is bool and type(raw['events']) is list and type(m['observations']) is list and len(m['observations'])==len(raw['events']) and type(timeline['events']) is list and len(timeline['events'])<=MAX_EVENTS,'operator archive schema');events=raw['events'];last=-1;count=0;pending=None;deadline=None
+    need(raw['builds']==builds and set(raw['streams'])=={r+'_'+d+'.raw' for r in ROLES for d in ('in','out')},'operator raw inventory')
+    streams={}
     for name,item in raw['streams'].items():
-        b=read(root/'raw'/name);need(len(b)==item['bytes'] and sha(b)==item['sha256'],'operator raw identity')
+        b=read(root/'raw'/name);need(len(b)==item['bytes'] and sha(b)==item['sha256'],'operator raw identity');streams[tuple(name.removesuffix('.raw').split('_'))]=b
     for e in timeline['events']:
-        need(e['host_ns']>=last and count<=e['event_count']<=len(events),'operator timeline order');last=e['host_ns'];count=e['event_count']
+        need(type(e['host_ns']) is int and type(e['event_count']) is int and e['host_ns']>=last and count<=e['event_count']<=len(events),'operator timeline order');last=e['host_ns'];count=e['event_count']
         if count:need(events[count-1]['host_ns']<=last,'operator timeline raw order')
         if e['kind']=='operator_request':need(pending is None and e['host_ns']<e['deadline_ns']<=e['host_ns']+60*NS,'operator overlap/deadline');pending=e['action'];deadline=e['deadline_ns']
         elif e['kind']=='operator_confirm':need(pending==e['action'] and e['host_ns']<=deadline,'operator confirmation/deadline');pending=None;deadline=None
-        else:need(e['kind'] in ('poll','terminal','finish'),'operator timeline kind')
+        else:need(e['kind'] in ('poll','terminal','finish','monitor_fault') or e['kind'] in TX_KINDS,'operator timeline kind')
     if not complete:
-        need(raw['stopped'] and timeline['events'] and timeline['events'][-1]['kind']=='terminal','not terminal evidence');return dict(status='TERMINAL_ARCHIVE_INTEGRITY',hardware_acceptance=False,reason=timeline['events'][-1]['reason'])
+        need(raw['stopped'] and timeline['events'] and timeline['events'][-1]['kind']=='terminal','not terminal evidence');tx=audit_transactions(events,streams,timeline['events'],False);return dict(status='TERMINAL_ARCHIVE_INTEGRITY',hardware_acceptance=False,reason=timeline['events'][-1]['reason'],command_transactions=tx)
     need(not raw['stopped'] and pending is None and timeline['events'] and timeline['events'][-1]['kind']=='finish' and count==len(events),'terminal/incomplete operator archive')
-    result=reopen(root/'raw',builds);keys={r:identity(v) for r,v in expected_ports.items()}
+    result=reopen(root/'raw',builds);result['command_transactions']=audit_transactions(events,streams,timeline['events'],True,result['lines']);keys={r:identity(v) for r,v in expected_ports.items()}
     # Merge polls with journal prefixes in a single traversal. The same
     # deadline state machine sees each raw event and each archived poll.
     polls=[(e['event_count'],e['host_ns']) for e in timeline['events'] if e['kind']=='poll']
@@ -308,7 +357,7 @@ def launch_physical(receipt_path):
         from serial.tools import list_ports
         def enumerate_devices():return [dict(port=p.device,vid=p.vid,pid=p.pid,serial=p.serial_number,location=p.location,interface=p.interface) for p in list_ports.comports()]
         def permit():need(not (ledger/'STOP.json').exists() and not (ledger/'COMPLETE.json').exists() and read_json(ledger/'receipt.json')==receipt,'terminal physical lease')
-        backend=SerialBackend(enumerate_devices,serial.Serial,permit);engine=OperatorEngine(backend,RealClock(),ConsoleOperator(),builds,release['ports'],release['reset_modes']);result=engine.execute(plan);engine.save(ledger/'archive');exclusive(ledger/'COMPLETE.json',dict(status=result['semantic']['status'],hardware_acceptance=False));return result
+        backend=SerialBackend(enumerate_devices,serial.Serial,permit);engine=OperatorEngine(backend,RealClock(),ConsoleOperator(),builds,release['ports'],release['reset_modes'],display=LatestDisplay(file_writer(ledger/'monitor.txt')));result=engine.execute(plan);engine.save(ledger/'archive');exclusive(ledger/'COMPLETE.json',dict(status=result['semantic']['status'],hardware_acceptance=False));return result
     except BaseException:
         if engine is not None and not (ledger/'archive').exists():engine.save(ledger/'archive')
         exclusive(ledger/'STOP.json',dict(status='CONSUMED_STOP'));raise

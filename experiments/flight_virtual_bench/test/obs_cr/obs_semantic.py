@@ -4,7 +4,7 @@ import sys
 from obs_runtime import STAGES, RESETS, need, prefix, elapsed, MASK, uint
 from obs_witness import verify_witness
 from obs_order import verify_slots, verify_order
-from obs_anchors import reconcile_anchors, locate, order
+from obs_anchors import reconcile_anchors, locate, order, verify_generation
 
 FORMAL=('normal','stop_timeout','mock_fault','tx_rebind','rx_rebind')
 
@@ -84,6 +84,7 @@ def challenge(lines,phase,resets):
     for who in ('TX','RX'):
         start=one(lines,'FC_CAPTURE',who);anchor=locate(lines,who,'start')
         need(anchor['boot']==start['boot'] and anchor['data']['session']==r['session'] and anchor['data']['ms']==start['data']['ms'] and order(anchor)<order(start) and start['journal_index']<r['index'],'reset capture start anchor')
+        verify_generation(lines,who,anchor)
     need(not [x for x in rows(lines,'FC_OBS_ANCHOR',role) if x['data']['edge']=='close'],'reset-side volatile capture not closed')
     start=one(lines,'FC_CAPTURE',peer);end=one(lines,'FC_END',peer);status=rows(lines,'FC_STATUS',peer)
     pre=[x for x in status if x['journal_index']<start['journal_index']];post=[x for x in status if x['journal_index']>end['journal_index']]
@@ -112,19 +113,26 @@ def challenge(lines,phase,resets):
         for x in em:
             if ((x['sent_ms']-ms)&MASK)<0x80000000:
                 need(int.from_bytes(bytes.fromhex(x['prefix'])[72:74],'little')&8,'ordinary CONTROL after UNKNOWN')
-    return dict(**outcome,session=r['session'])
+    lost=locate(lines,role,'start');identity=dict(role=role,boot=lost['boot'],id=lost['data']['id'],session=lost['data']['session'])
+    need(r.get('lost_capture')==identity,'reset lost capture identity')
+    # Reset notice is a raw lifecycle event, not an invented capture close.
+    for who in ('TX','RX'):
+        verify_generation(lines,who,dict(boot=r['old_boot'] if who==role else r['peer_boot'],journal_index=r['index'],start=0,data=dict(session=r['session'],gen=r['generation'])))
+    if role=='TX':need(not any(x['tag']=='FC_OBS_TX_GEN' and x['journal_index']>r['index'] for x in lines),'reset TX authority after volatile loss')
+    return dict(**outcome,session=r['session'],lost_capture=identity)
 
 def verify_through(archive,last):
     need(last in STAGES,'phase identity');out={};pairs=set();sessions=set();capture_ids={};active={}
     for phase in STAGES[:STAGES.index(last)+1]:
         lines=[x for x in archive['lines'] if x['stage']==phase];need(lines,'empty mandatory phase '+phase)
         for status in rows(lines,'FC_STATUS'):clean_status(status)
-        for anchor in rows(lines,'FC_OBS_ANCHOR'):
+        anchors=rows(lines,'FC_OBS_ANCHOR');need(not (anchors or rows(lines,'FC_OBS_TX_GEN')) or phase in FORMAL or phase in RESETS,'capture outside formal phase')
+        for anchor in anchors:
             d=anchor['data'];key=anchor['role'],anchor['boot']
             if d['edge']=='start':
-                need(key not in active and d['id']==capture_ids.get(key,0)+1,'capture ID sequence');capture_ids[key]=d['id'];active[key]=d['id']
+                need(key not in active and d['id']==capture_ids.get(key,0)+1,'capture ID sequence');capture_ids[key]=d['id'];active[key]=(d['id'],d['session'])
             else:
-                need(active.pop(key,None)==d['id'],'capture ID close')
+                need(active.pop(key,None)==(d['id'],d['session']),'capture ID close')
 
         if phase=='admit':
             for role in ('TX','RX'):one(lines,'FC_OBS_BOOT',role)
@@ -133,7 +141,7 @@ def verify_through(archive,last):
         elif phase in FORMAL:
             v=formal(lines,phase);need(v['session'] not in sessions and v['pair'] not in pairs,'reused session evidence');sessions.add(v['session']);pairs.add(v['pair'])
         elif phase in RESETS:
-            v=challenge(lines,phase,archive['resets']);r=next(x for x in archive['resets'] if x['stage']==phase);need(active.pop((r['role'],r['old_boot']),None) is not None,'reset lost capture identity');need(v['session'] not in sessions and (v['pair'] is None or v['pair'] not in pairs),'reused challenge session');sessions.add(v['session']);pairs.add(v['pair']) if v['pair'] else None
+            v=challenge(lines,phase,archive['resets']);r=next(x for x in archive['resets'] if x['stage']==phase);need(active.pop((r['role'],r['old_boot']),None)==(v['lost_capture']['id'],r['session']),'reset lost capture identity');need(v['session'] not in sessions and (v['pair'] is None or v['pair'] not in pairs),'reused challenge session');sessions.add(v['session']);pairs.add(v['pair']) if v['pair'] else None
         else:
             for role in ('TX','RX'):
                 one(lines,'FC_END',role);one(lines,'FC_TRACE_END',role);need(any(x['data']['phase']==0 and clean_status(x) for x in rows(lines,'FC_STATUS',role)),'final status')

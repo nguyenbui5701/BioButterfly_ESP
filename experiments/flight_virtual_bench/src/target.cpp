@@ -13,6 +13,7 @@
 #include "obs_emit.h"
 #include "obs_logger.h"
 #include "obs_capture.h"
+#include "obs_generation.h"
 #include "obs_trace.h"
 #include "local_config.h"
 #include "fc_app_key.h"
@@ -228,7 +229,7 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
     auto c=take_completion();if(c.overflow||(c.present&&(!gate.busy||c.peer!=other||uint32_t(c.ms-gate.since)>=500||!gate.complete(c.ok))))fault("callback");else if(c.present){++mac_ok;emission.complete(c.ms);}if(!gate.tick(now))fault("callback_timeout");
     if(radio_ready&&!channel_ok())fault("channel");bool overflow=false;auto n=inbox.drain(batch,overflow);now=millis();
 #if defined(FCL_TX)
-    if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();for(std::size_t j=0;j<n;++j){if(halted){endpoint.diagnostics().add_unexamined(n-j);break;}Response r;if(endpoint.receive(now,batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r))queue_response(r);}if(was!=Phase::ready&&endpoint.phase()==Phase::ready){if(!capture_window.binding())fault("capture_binding");slots=Slots{};slots.start(now);paused=false;}
+    if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();for(std::size_t j=0;j<n;++j){if(halted){endpoint.diagnostics().add_unexamined(n-j);break;}Response r;const auto generation_before=endpoint.generation();if(endpoint.receive(now,batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r)){if(!observe_tx_generation(logs,obs_boot,now,generation_before,endpoint,batch[j].wire))fault("generation_evidence");if(!halted)queue_response(r);}}if(was!=Phase::ready&&endpoint.phase()==Phase::ready){if(!capture_window.binding())fault("capture_binding");slots=Slots{};slots.start(now);paused=false;}
     if(!halted)input_poll(now);
 #else
     auto phase_before=endpoint.phase();if(halted){endpoint.diagnostics().add_unexamined(n);report.count=0;report.stop=false;report.response=Response{};}else endpoint.step_into(now,batch.data(),n,overflow,report);auto& result=report;inbox.publish(endpoint.stamp());check_rx_terminal();if(!halted)queue_response(result.response);

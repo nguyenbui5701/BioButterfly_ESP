@@ -170,12 +170,12 @@ class OfflineDriverTests(unittest.TestCase):
     def test_actual_driver_fake_subprocess(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);ctx=SimpleNamespace(repo=root/'repo',core=root/'core');ledger=root/'ledger';ledger.mkdir();p=ctx.repo/E/'.pio/build/fcl_tx';p.mkdir(parents=True)
+            root=Path(d);ctx=SimpleNamespace(repo=root/'repo',core=root/'core',offline=lambda:dict(tools=dict(path=[str(root)]))); ledger=root/'ledger';ledger.mkdir();p=ctx.repo/E/'.pio/build/fcl_tx';p.mkdir(parents=True)
             for n in ('firmware.bin','bootloader.bin','partitions.bin','firmware.elf','firmware.map'):(p/n).write_bytes(b'fixture')
             chip,tool,prefix=CHIPS['fcl_tx'];packages=ctx.core/'packages';framework=packages/'framework-arduinoespressif32';exe='.exe' if os.name=='nt' else ''
             for f in (packages/'tool-esptoolpy/esptool.py',framework/'tools/gen_esp32part.py',framework/'tools/partitions/boot_app0.bin',packages/tool/'bin'/(prefix+'-nm'+exe),packages/tool/'bin'/(prefix+'-size'+exe)):f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'fixture')
             calls=[]
             def process(args,**kw):
                 calls.append((args,kw['env']));kw['stdout'].write(b'00000000 T mbedtls_ct_memcmp\n');return SimpleNamespace(returncode=0)
-            driver=OfflineDriver(ctx,process);self.assertEqual(driver.build('fcl_tx','a'*64,ledger),0);v=driver.collect('fcl_tx',ledger);self.assertTrue(v['ok']);self.assertEqual(len(v['artifacts']),6);self.assertEqual(len(v['logs']),7);self.assertEqual(calls[0][0][-4:],['run','-v','-e','fcl_tx']);self.assertEqual(calls[0][1]['OBS3_LEASE'],'a'*64);self.assertTrue(all('upload' not in a for a,_ in calls));self.assertTrue(all('OBS3_LEASE' not in env for _,env in calls[1:]))
+            driver=OfflineDriver(ctx,process);self.assertEqual(driver.build('fcl_tx','a'*64,ledger),0);v=driver.collect('fcl_tx',ledger);self.assertTrue(v['ok']);self.assertEqual(len(v['artifacts']),6);self.assertEqual(len(v['logs']),7);self.assertEqual(calls[0][0][-4:],['run','-v','-e','fcl_tx']);self.assertEqual(calls[0][1]['OBS3_LEASE'],'a'*64);self.assertEqual(calls[0][1]['PATH'],str(root));self.assertEqual(calls[0][0][1:5],['-I','-B','-m','platformio']);self.assertTrue(all('upload' not in a for a,_ in calls));self.assertTrue(all('OBS3_LEASE' not in env for _,env in calls[1:]))
 if __name__=='__main__':unittest.main(verbosity=2)

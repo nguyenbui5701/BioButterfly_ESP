@@ -13,6 +13,7 @@ COMMON = {'info','status','capture','end','dump','obs witness','obs witness end'
 COMMANDS = {'TX':COMMON|{'cal center','cal finish','begin','pause','resume'}, 'RX':COMMON|{'bench start','mock fault','mock restore','mock clear'}}
 SCHEMAS = {
  'FC_OBS_ANCHOR':'role boot id edge ms session gen counts',
+ 'FC_OBS_TX_GEN':'boot ms prefix',
  'FC_OBS_LOG':'boot high lost zero partial deferred',
  'FC_OBS_INGRESS':'boot received enqueued dropped drained pending saturated',
  'FC_OBS_BOOT':'role boot ms', 'FC_OBS_LOCAL':'boot id event ms phase session generation last_seq age mode reason enable flags requested effective',
@@ -105,6 +106,12 @@ def parse(line,role):
     if 'boot' in d:boot_id(d['boot'])
     if tag=='FC_OBS_LOCAL':need(role=='RX','local state role');d=state(d,True)
     elif tag in ('FC_TX_STATE','FC_RX_STATE'):need(tag=='FC_'+role+'_STATE','wire state role');d=state(d)
+    elif tag=='FC_OBS_TX_GEN':
+        need(role=='TX','TX generation authority role');d['ms']=uint(d['ms']);v=d['prefix'];need(re.fullmatch('[0-9a-f]{160}',v),'TX generation prefix');w=bytes.fromhex(v)
+        if w[3]==4:
+            need(w[:4]==b'\x7e\xb3\x01\x04' and any(w[4:20]) and any(w[20:36]) and any(w[36:44]) and not any(w[44:48]) and any(w[48:52]) and not any(w[52:]),'READY generation prefix')
+            d.update(kind=4,pair=w[4:36].hex(),generation=int.from_bytes(w[36:44],'little'),session=int.from_bytes(w[48:52],'little'),seq=0)
+        else:d.update(prefix(v,6))
     elif tag=='FC_OBS_ANCHOR':
         d.update({k:uint(d[k],MASK if k in ('ms','session') else (1<<64)-1,16) for k in ('id','ms','session','gen')});need(d['id'] and d['session'] and d['gen'] and d['edge'] in ('start','close'),'capture anchor identity')
         v=tuple(uint(x,(1<<64)-1,16) for x in d.pop('counts').split(','));need(len(v)==9,'capture anchor counters');d.update(zip(('received','drained','accepted','stop','scheduled','sent','skipped','pause','invalid'),v));need(d['received']==d['drained'],'capture pending ingress')
@@ -224,7 +231,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
     for r in ROLES:banner(r,builds[r])
     pos=dict.fromkeys(keys,0);start=dict.fromkeys(keys,0);buf=dict.fromkeys(keys,b'')
     opened=dict.fromkeys(ROLES,False);boot={};boot_seen=set();banner_seen=set();reset_pending=set();resets=[];losses=[];lines=[]
-    outstanding={};status_parts={};status_high={};trace={};safe={};local_end={};witness=set();last_ids={};cal_axes={};monitor=Monitor();last=-1;si=-1
+    outstanding={};status_parts={};status_high={};trace={};safe={};local_end={};witness=set();last_ids={};cal_axes={};capture_serial={};capture_active={};monitor=Monitor();last=-1;si=-1
     def stage():return STAGES[si] if si>=0 else None
     def append(r,d,off,end,host,i,line,tag,parsed):
         item={'role':r,'direction':d,'start':off,'end':end,'host_ns':host,'journal_index':i,'stage':stage(),'boot':boot.get(r),'line':line,'tag':tag,'data':parsed};lines.append(item);return item
@@ -232,7 +239,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
         need(type(e) is dict and type(e.get('index')) is int and e['index']==i and type(e.get('host_ns')) is int and e['host_ns']>=last>=-1,'journal order')
         last=e['host_ns'];r=e.get('role');kind=e.get('kind')
         if kind=='phase':
-            need(r=='HOST' and set(e)=={'index','host_ns','role','kind','phase'} and si+1<len(STAGES) and e['phase']==STAGES[si+1] and not outstanding and not reset_pending,'phase order/pending');si+=1;safe.clear();local_end.clear();continue
+            need(r=='HOST' and set(e)=={'index','host_ns','role','kind','phase'} and si+1<len(STAGES) and e['phase']==STAGES[si+1] and not outstanding and not reset_pending and not capture_active,'phase order/pending');si+=1;safe.clear();local_end.clear();continue
         need(r in ROLES and si>=0,'role/phase')
         if kind in ('open','close','reset'):
             need(set(e)=={'index','host_ns','role','kind'},'lifecycle fields')
@@ -243,7 +250,9 @@ def index_archive_v2(streams,journal,builds,complete=False):
                 peer='RX' if r=='TX' else 'TX';need(stage() in RESETS and RESETS[stage()]==r and opened[r] and opened[peer] and r not in [x['role'] for x in resets] and not outstanding and not reset_pending and peer in witness,'reset admission')
                 rx=monitor.view('RX','FC_OBS_LOCAL',last);tx=monitor.view('TX','FC_TX_STATE',last)
                 need(rx and tx and rx['mode']==tx['mode']==3 and rx['phase']==3 and rx['session']==tx['session'] and rx['generation']==tx['generation'],'contemporaneous raw active peer evidence')
-                need(r in boot and peer in boot,'reset boot identity');resets.append(dict(role=r,stage=stage(),old_boot=boot[r],peer_boot=boot[peer],session=rx['session'],generation=rx['generation'],last_seq=rx['last_seq'],host_ns=last,index=i));reset_pending.add(r);banner_seen.discard(r);monitor.boot(r,None);safe.pop(r,None)
+                need(r in boot and peer in boot,'reset boot identity');lost=capture_active.pop(r,None)
+                if lost is not None:need(lost['edge']=='open' and lost['session']==rx['session'],'reset lost capture lifecycle')
+                resets.append(dict(role=r,stage=stage(),old_boot=boot[r],peer_boot=boot[peer],session=rx['session'],generation=rx['generation'],last_seq=rx['last_seq'],host_ns=last,index=i,lost_capture=None if lost is None else dict(role=r,boot=boot[r],id=lost['id'],session=lost['session'])));reset_pending.add(r);banner_seen.discard(r);monitor.boot(r,None);safe.pop(r,None)
                 for d in ('in','out'):
                     k=r,d
                     if buf[k]:need(d=='in','partial outbound command at reset');losses.append(dict(role=r,start=start[k],end=pos[k],sha256=sha(buf[k]),stage=stage()));buf[k]=b'';start[k]=pos[k]
@@ -270,7 +279,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
                 else:banner_seen.add(r)
                 append(r,'in',off,start[k],last,i,line,tag,d);continue
             if tag=='FC_OBS_BOOT':
-                need(r in banner_seen and (r not in boot or r in reset_pending) and d['boot'] not in boot_seen,'unexpected/reused boot');boot[r]=d['boot'];boot_seen.add(d['boot']);reset_pending.discard(r);monitor.boot(r,d['boot'])
+                need(r in banner_seen and (r not in boot or r in reset_pending) and d['boot'] not in boot_seen,'unexpected/reused boot');boot[r]=d['boot'];boot_seen.add(d['boot']);reset_pending.discard(r);monitor.boot(r,d['boot']);capture_serial.pop(r,None)
                 for z in (status_high,last_ids):
                     for key in list(z):
                         if key[0]==r:z.pop(key)
@@ -279,6 +288,11 @@ def index_archive_v2(streams,journal,builds,complete=False):
             item=append(r,'in',off,start[k],last,i,line,tag,d);monitor.lifecycle(r,tag);monitor.feed(r,tag,d,last)
             if tag=='FC_OBS_ANCHOR':
                 need(outstanding.get(r)==('capture' if d['edge']=='start' else 'end'),'unmatched capture anchor')
+                if d['edge']=='start':
+                    need(r not in capture_active and d['id']==capture_serial.get(r,0)+1,'capture ID sequence');capture_serial[r]=d['id'];capture_active[r]=dict(id=d['id'],session=d['session'],ms=d['ms'],edge='start')
+                else:
+                    v=capture_active.get(r);need(v is not None and v['edge']=='open' and (v['id'],v['session'])==(d['id'],d['session']),'capture ID close');v.update(ms=d['ms'],edge='close')
+            if tag=='FC_BEGIN':need(r not in capture_active,'begin during capture')
             if tag in ('FC_OBS_REJECT','FC_OBS_EMIT'):
                 q=r,tag;need(d['id']>last_ids.get(q,0),'duplicate/reverse witness');last_ids[q]=d['id']
             if tag=='FC_BEGIN' or (tag=='FC_OBS_LOCAL' and (d['phase']!=0 or d['session'])) or (tag=='FC_TX_STATE' and d['known']) or (tag=='FC_STATUS' and d['phase']!=0):
@@ -299,8 +313,14 @@ def index_archive_v2(streams,journal,builds,complete=False):
                 if safe.get(r,(False,False,False))[0] and d['phase']==0 and not d['pending'] and not epart['pending'] and not a['pending'] and not epart['stored'] and (ingress is None or not ingress['pending']):safe[r]=(True,True,safe[r][2])
             if tag=='FC_OBS_LOCAL' and d['event']=='end':
                 need(outstanding.get(r)=='end','unsolicited local end');local_end[r]=item['journal_index']
-            if tag=='FC_CAPTURE':safe[r]=(False,False,False)
+            if tag=='FC_CAPTURE':
+                if r in capture_active:
+                    v=capture_active[r];need(v['edge']=='start' and v['ms']==d['ms'],'capture anchor clock/lifecycle');v['edge']='open'
+                else:need(r not in capture_serial,'missing capture start anchor')
+                safe[r]=(False,False,False)
             if tag=='FC_END':
+                if r in capture_active:
+                    v=capture_active.pop(r);need(v['edge']=='close' and v['ms']==d['ms'],'capture anchor clock/close lifecycle')
                 need(r=='TX' or r in local_end,'missing actual RX end snapshot');safe[r]=(True,False,False);local_end.pop(r,None);witness.discard(r)
             if tag=='FC_TRACE_BEGIN':need(outstanding.get(r)=='dump' and r not in trace,'trace begin lifecycle');trace[r]=[uint(d['count']),0]
             if tag=='FC_TRACE':need(r in trace and trace[r][1]<trace[r][0],'trace record overflow');trace[r][1]+=1
@@ -315,7 +335,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
         need(len(buf[k])<=MAX_LINE+1,'partial line bound')
     need(all(pos[k]==len(streams[k]) for k in keys),'uncovered bytes')
     if complete:
-        need(si==len(STAGES)-1 and len(resets)==2 and not outstanding and not reset_pending and not trace and not any(opened.values()) and not any(buf.values()),'incomplete lifecycle')
+        need(si==len(STAGES)-1 and len(resets)==2 and not outstanding and not reset_pending and not capture_active and not trace and not any(opened.values()) and not any(buf.values()),'incomplete lifecycle')
     result=dict(status='HOLD',hardware_acceptance=False,lines=lines,resets=resets,losses=losses,outstanding=outstanding,stage=stage(),monitor=monitor)
     if complete:
         from obs_semantic import verify_all

@@ -12,10 +12,10 @@ E='experiments/flight_virtual_bench/'
 G='experiments/gamepad_input/'
 F='experiments/flight_command_safety/'
 SHARED=tuple(E+p for p in (
-    'platformio.ini','test/build_meta.py','test/obs_cr/obs3_production.py','test/obs_cr/obs3_admission.py','test/obs_cr/obs3_preflight.py',
+    'platformio.ini','test/build_meta.py','test/obs_cr/obs3_production.py','test/obs_cr/obs3_admission.py','test/obs_cr/obs3_preflight.py','test/obs_cr/obs3_offline.py',
     'include/fc_link.h','include/fc_session.h','include/obs_auth.h',
     'include/obs_emit.h','include/obs_ingress.h','include/obs_logger.h',
-    'include/obs_service.h','include/obs_capture.h','include/obs_trace.h','src/fc_link.cpp','src/fc_crypto.cpp',
+    'include/obs_service.h','include/obs_generation.h','include/obs_capture.h','include/obs_trace.h','src/fc_link.cpp','src/fc_crypto.cpp',
     'src/fc_session.cpp','src/target.cpp','src/frozen_gp.cpp','src/frozen_fc.cpp',
 ))+tuple(G+p for p in ('include/gp_protocol.h','src/gp_protocol.cpp'))+tuple(F+p for p in ('include/fc_safety.h','src/fc_safety.cpp'))
 TX_ONLY=tuple(E+p for p in ('src/frozen_input.cpp','src/frozen_board.cpp'))+tuple(G+p for p in ('include/gp_board.h','include/gp_input.h','include/verified_map.h','src/gp_board.cpp','src/gp_input.cpp'))
@@ -32,6 +32,8 @@ HOST_PATHS=tuple(sorted(E+'test/obs_cr/'+p for p in (
     'obs_anchors.py','test_obs_capture.cpp','obs3_production.py','test_obs3_production.py',
     'obs_operator.py','test_obs_operator.py','test_obs_capture_emitted.py','OBS_B123_CAPTURE_LINKED.log',
     'test_obs_held_plan.py','test_obs_capture_load.cpp',
+    'obs_transactions.py','obs_display.py','obs3_offline.py','test_obs_anchor_residual.py','test_obs_transaction_residual.py',
+    'test_obs_admission_residual.py','test_obs_generation.cpp','test_obs_generation_emitted.py','OBS_RF01_GENERATION.log',
 )))+(E+'test/i2/i3_verify.py',E+'test/test_session.cpp')
 
 

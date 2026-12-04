@@ -11,9 +11,10 @@ import re
 import secrets
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from obs3_admission import E, G, F, ROLES, GATES, PRIVATE, ROLE_PATHS, SOURCE_PATHS, HOST_PATHS, need, digest, hexid
 from obs3_preflight import BASE, blob
+from obs3_offline import alias_free, clean_env, reject_overrides, collect_offline
 
 MANIFEST_SHA='de450c739d91b3c45aca83ffbbd7d5d0f8e2e9df95c4cc3eae279cd6718d5294'
 PRIOR_APPS={'tx':(821088,'56cd2fbe6f1ded1b564e966bab1486d000006ac039b565346299f0babf38cf22'),'rx':(799536,'ce09406e0fedba1da29f7b020817b65a2de816198c557f11266afcc987e88f23')}
@@ -44,7 +45,7 @@ def exclusive(p,d):
 
 
 def command(args):
-    env=dict(os.environ,GIT_OPTIONAL_LOCKS='0',PYTHONDONTWRITEBYTECODE='1',PLATFORMIO_SETTING_ENABLE_TELEMETRY='no',PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL='0')
+    env=dict(clean_env(),GIT_OPTIONAL_LOCKS='0',PYTHONDONTWRITEBYTECODE='1',PLATFORMIO_SETTING_ENABLE_TELEMETRY='no',PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL='0')
     p=subprocess.run([str(a) for a in args],capture_output=True,text=True,timeout=30,check=False,env=env)
     need(p.returncode==0,'read-only tool exit');return p.stdout
 
@@ -55,7 +56,7 @@ def collect_sdk(core,run=command):
     identities={'platform':sha(core/'platforms/espressif32/platform.json'),'packages':{}}
     for n,v in PKGS.items():
         p=packages/n/'package.json';need(read_json(p)['version']==v,'package version '+n);identities['packages'][n]=sha(p)
-    identities['pio']=run([sys.executable,'-m','platformio','--version']).strip();need(identities['pio'].startswith('PlatformIO Core, version '),'PIO identity')
+    identities['pio']=run([sys.executable,'-I','-B','-m','platformio','--version']).strip();need(identities['pio'].startswith('PlatformIO Core, version '),'PIO identity')
     exe='.exe' if os.name=='nt' else ''
     for role,(chip,tool,prefix) in CHIPS.items():
         sdk=framework/'tools/sdk'/chip;header=sdk/'include/mbedtls/mbedtls/include/mbedtls/constant_time.h';archive=sdk/'lib/libmbedcrypto.a';version=sdk/'include/esp_common/include/esp_idf_version.h';nm=packages/tool/'bin'/(prefix+'-nm'+exe);cc=packages/tool/'bin'/(prefix+'-g++'+exe)
@@ -75,7 +76,7 @@ def common(repo):return Path(git(repo,'rev-parse','--path-format=absolute','--gi
 
 
 def collect_source(repo,head):
-    repo=Path(repo).resolve();need(hexid(head,40) and Path(git(repo,'rev-parse','--show-toplevel')).resolve()==repo,'source root')
+    repo=alias_free(repo);need(hexid(head,40) and Path(git(repo,'rev-parse','--show-toplevel')).resolve()==repo,'source root')
     need(git(repo,'rev-parse','HEAD')==head and not git(repo,'status','--porcelain','--untracked-files=all'),'source changed/dirty')
     remote=git(repo,'remote','get-url','origin').lower().removesuffix('.git');need(remote in ('https://github.com/nguyenbui5701/biobutterfly_esp','git@github.com:nguyenbui5701/biobutterfly_esp'),'repository identity')
     command(['git','-C',repo,'merge-base','--is-ancestor',BASE,head])
@@ -89,15 +90,39 @@ def collect_source(repo,head):
     scope={p:v for p,v in current.items() if p.startswith(E) or p in frozen}
     need(set(SOURCE_PATHS+HOST_PATHS)<=set(scope),'compile/host closure missing')
     for p,(mode,kind,identity) in scope.items():
-        f=repo/p;need(kind=='blob' and mode in ('100644','100755') and f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(repo),'unsafe tracked source path')
+        f=alias_free(repo/p);need(kind=='blob' and mode in ('100644','100755') and f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(repo),'unsafe tracked source path')
         need(blob(f.read_bytes())==identity,'checkout blob mismatch '+p)
     compile_dirs={p for p in current if p.startswith(E+'include/') or p.startswith(E+'src/')}
     need(compile_dirs=={p for p in SOURCE_PATHS if p.startswith(E+'include/') or p.startswith(E+'src/')},'unexpected tracked compile input')
     need(not any(p.startswith(E+'lib/') for p in current),'unexpected local library')
-    # No ignored extra compilation input or override under source/include/test.
-    ignored=git(repo,'ls-files','--others','--ignored','--exclude-standard','--',E+'include',E+'src',E+'test',E+'platformio_override.ini')
-    need(set(ignored.splitlines())<=set(E+p for p in PRIVATE),'extra ignored build input')
-    need(not (repo/E/'platformio_override.ini').exists(),'PIO override')
+    # Inspect the filesystem as well as Git's ignored inventory: an ignored
+    # library, empty alias directory or frozen upstream shadow can alter inputs.
+    roots=tuple(prefix+d for prefix in (E,G,F) for d in ('include','src'))+(E+'test',E+'lib')
+    allowed=set(current)|{E+p for p in PRIVATE}
+    for root in roots:
+        path=repo/root
+        if not path.exists() and not path.is_symlink():continue
+        alias_free(path);need(path.is_dir(),'compile root identity')
+        for folder,dirs,files in os.walk(path,followlinks=False):
+            for name in dirs+files:
+                f=alias_free(Path(folder)/name)
+                if name in files:need(f.relative_to(repo).as_posix() in allowed,'extra ignored build input')
+    project=repo/E
+    for item in project.iterdir():
+        alias_free(item)
+        if item.suffix.lower()=='.ini':need(item.name=='platformio.ini','PIO override')
+        if item.is_file():need(item.relative_to(repo).as_posix() in current,'unsupported project root input')
+    for name in ('.pio','.pio/build','.pio/build/fcl_tx','.pio/build/fcl_rx'):
+        q=project/name
+        if q.exists() or q.is_symlink():alias_free(q);need(q.is_dir(),'build directory identity')
+    libdeps=project/'.pio/libdeps'
+    if libdeps.exists() or libdeps.is_symlink():
+        alias_free(libdeps);need(libdeps.is_dir(),'unsupported local libdeps')
+        for folder,dirs,files in os.walk(libdeps,followlinks=False):
+            for name in dirs:alias_free(Path(folder)/name)
+            need(not files,'unsupported local libdeps')
+    ignored=git(repo,'ls-files','--others','--ignored','--exclude-standard','-z','--',*roots)
+    need(set(x for x in ignored.split('\0') if x)<={E+p for p in PRIVATE},'extra ignored build input')
     need(git(repo,'rev-parse','HEAD')==head and not git(repo,'status','--porcelain','--untracked-files=all'),'source changed during collection')
     return dict(head=head,tree=git(repo,'rev-parse',head+'^{tree}'),source={p:v[2] for p,v in scope.items()},frozen=frozen,roles={k:list(v) for k,v in ROLE_PATHS.items()},common=str(common(repo)),repo=str(repo))
 
@@ -140,23 +165,26 @@ def collect_gates(repo,head,gatefile):
     m=read_json(gatefile);need(set(m)=={'schema','head','gates'} and m['schema']=='OBS3_GATE_EVIDENCE_V1' and m['head']==head and set(m['gates'])==set(GATES),'gate evidence inventory')
     for g,x in m['gates'].items():
         need(set(x)=={'status','command','exit','log','sha256'} and x['status']=='PASS' and type(x['exit']) is int and x['exit']==0 and type(x['command']) is str and bool(x['command']),'gate evidence status '+g)
-        p=Path(repo)/x['log'];need(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(Path(repo).resolve()/E) and hexid(x['sha256'],64) and sha(p)==x['sha256'],'gate log identity '+g)
+        need(type(x['log']) is str,'gate log path');rel=PurePosixPath(x['log']);need(not rel.is_absolute() and '..' not in rel.parts and rel.as_posix()==x['log'] and x['log'].startswith(E+'evidence/local/OBS3_QUAL/'),'gate log path')
+        p=alias_free(Path(repo)/x['log']);need(p.is_file() and hexid(x['sha256'],64) and sha(p)==x['sha256'],'gate log identity '+g)
+        command(['git','-C',repo,'check-ignore','-q',x['log']])
     return m
 
 
 class LocalContext:
     def __init__(self,repo,head,prior,original,core,gatefile=None):
-        self.repo=Path(repo).resolve();self.head=head;self.prior=Path(prior).resolve();self.original=Path(original).resolve();self.core=Path(core).resolve();self.gatefile=Path(gatefile).resolve() if gatefile is not None else None
+        self.repo=alias_free(repo);self.head=head;self.prior=alias_free(prior);self.original=alias_free(original);self.core=alias_free(core);self.gatefile=alias_free(gatefile) if gatefile is not None else None
         self.root=common(self.repo)/'task004_private'
     def inputs(self,allow_unstaged=False):
-        source=collect_source(self.repo,self.head);sdk=collect_sdk(self.core);private=collect_private(self.repo,self.prior,self.original,self.core,allow_unstaged=allow_unstaged)
+        reject_overrides(self.core);source=collect_source(self.repo,self.head);sdk=collect_sdk(self.core);private=collect_private(self.repo,self.prior,self.original,self.core,allow_unstaged=allow_unstaged)
         for role in ROLES:
             prior_sdk=private['prior_sdk'][role[4:]]
             need(prior_sdk['defined_external_c_symbol'] is True and all(sdk[role]['files'][k]['sha256']==prior_sdk[k+'_sha256'] for k in ('header','archive')),'prior SDK mismatch')
         return dict(source=source,sdk=sdk,private=private)
+    def offline(self):return collect_offline(self.root,self.head,self.core,read_json,command)
     def observe(self):
-        need(self.gatefile is not None,'release gate evidence required');gates=collect_gates(self.repo,self.head,self.gatefile)
-        return dict(**self.inputs(),gates=gates)
+        need(self.gatefile is not None,'release gate evidence required');offline=self.offline();gates=collect_gates(self.repo,self.head,self.gatefile)
+        return dict(**self.inputs(),gates=gates,offline=offline)
     def review(self):
         # Read-only preflight is deliberately not an admission snapshot.
         # Missing candidate private files are reported, never copied.
@@ -213,7 +241,7 @@ def launch(ctx,receipt,driver):
 class OfflineDriver:
     def __init__(self,ctx,process=subprocess.run):self.ctx=ctx;self.process=process
     def environment(self,lease=None):
-        env={k:v for k,v in os.environ.items() if not k.upper().startswith(('PLATFORMIO_','PIO_','GIT_','SCONS_','OBS3_')) and k.upper() not in ('PYTHONPATH','PYTHONHOME','CC','CXX','CFLAGS','CXXFLAGS','LDFLAGS','CPATH','C_INCLUDE_PATH','CPLUS_INCLUDE_PATH','LIBRARY_PATH')}
+        reject_overrides(self.ctx.core);offline=self.ctx.offline();env=clean_env(offline['tools']['path'])
         env.update(PLATFORMIO_CORE_DIR=str(self.ctx.core),PYTHONDONTWRITEBYTECODE='1',PLATFORMIO_SETTING_ENABLE_TELEMETRY='no',PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL='0')
         if lease is not None:env['OBS3_LEASE']=lease
         return env
@@ -222,12 +250,12 @@ class OfflineDriver:
             return self.process([str(a) for a in args],cwd=self.ctx.repo/E,env=self.environment(lease),stdout=out,stderr=subprocess.STDOUT,timeout=timeout,check=False).returncode
     def build(self,role,lease,ledger):
         need(role in ROLES and hexid(lease,64),'offline build role/lease')
-        return self.run(ledger/(role+'.build.log'),[sys.executable,'-m','platformio','run','-v','-e',role],lease,1800)
+        return self.run(ledger/(role+'.build.log'),[sys.executable,'-I','-B','-m','platformio','run','-v','-e',role],lease,1800)
     def collect(self,role,ledger):
         need(role in ROLES,'collection role');chip,tool,prefix=CHIPS[role];packages=self.ctx.core/'packages';framework=packages/'framework-arduinoespressif32';esptool=packages/'tool-esptoolpy/esptool.py';part=framework/'tools/gen_esp32part.py';exe='.exe' if os.name=='nt' else '';nm=packages/tool/'bin'/(prefix+'-nm'+exe);size=packages/tool/'bin'/(prefix+'-size'+exe)
         root=self.ctx.repo/E/'.pio/build'/role;files={n:root/n for n in ('firmware.bin','bootloader.bin','partitions.bin','firmware.elf','firmware.map')};files['boot_app0.bin']=framework/'tools/partitions/boot_app0.bin'
         need(all(p.is_file() and p.stat().st_size>0 for p in files.values()) and all(p.is_file() for p in (esptool,part,nm,size)),'missing build artifacts/tools')
-        calls={'packages':[sys.executable,'-m','platformio','pkg','list','-e',role],'app_image':[sys.executable,esptool,'--chip',chip,'image_info',files['firmware.bin']],'boot_image':[sys.executable,esptool,'--chip',chip,'image_info',files['bootloader.bin']],'partition':[sys.executable,part,files['partitions.bin']],'nm':[nm,'-g','--defined-only',files['firmware.elf']],'nm_demangled':[nm,'-C','--defined-only',files['firmware.elf']],'size':[size,'-A',files['firmware.elf']]}
+        calls={'packages':[sys.executable,'-I','-B','-m','platformio','pkg','list','-e',role],'app_image':[sys.executable,'-E','-s','-B',esptool,'--chip',chip,'image_info',files['firmware.bin']],'boot_image':[sys.executable,'-E','-s','-B',esptool,'--chip',chip,'image_info',files['bootloader.bin']],'partition':[sys.executable,'-E','-s','-B',part,files['partitions.bin']],'nm':[nm,'-g','--defined-only',files['firmware.elf']],'nm_demangled':[nm,'-C','--defined-only',files['firmware.elf']],'size':[size,'-A',files['firmware.elf']]}
         logs={}
         for name,args in calls.items():
             path=ledger/(role+'.'+name+'.log');rc=self.run(path,args);need(rc==0 and path.stat().st_size>0,'artifact collection command '+name);logs[name]={'exit':rc,'sha256':sha(path)}
