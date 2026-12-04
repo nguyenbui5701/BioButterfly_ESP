@@ -22,17 +22,23 @@ bool Rx::handshake_send_allowed(uint32_t now,Kind k) const{
 }
 Stamp Rx::stamp() const{Stamp s;s.epoch=phase_==Phase::ready?epoch_:0;s.generation=kernel_.state().generation;return s;}
 bool Rx::current(const Packet& p) const{return p.tx==tn_&&p.rx==rn_&&session_of(p)==sid_;}
+bool Rx::service(uint32_t now,ServiceKind kind){
+    if(service_.enter(kind))return true;
+    // Direct fault tick replaces the requested call; never call service recursively.
+    health_.transport_fault=true;kernel_.tick(now,health_);return false;
+}
 bool Rx::begin(uint32_t now,bool bench_only){
+    if(service_.terminal)return false;
     if(!bench_only||!key_valid(key_)||phase_!=Phase::closed||kernel_.state().session||kernel_.state().mode==fc::Mode::FAULT_LATCHED||used_==history_max)return false;
     bench_=true;health_=fc::Health{};health_.power_valid=health_.power_healthy=health_.actuator_config=true;phase_=Phase::hello;phase_since_=now;return true;
 }
-void Rx::end(uint32_t now){kernel_.invalidate(now,health_);phase_=Phase::closed;tn_={};rn_={};sid_=state_seq_=0;first_=false;bench_=false;health_=fc::Health{};}
-void Rx::fault(uint32_t now){health_.external_fault=true;kernel_.tick(now,health_);}
-void Rx::transport_fault(uint32_t now){health_.transport_fault=true;kernel_.tick(now,health_);}
-void Rx::restore_mock(uint32_t now){health_.external_fault=false;kernel_.tick(now,health_);}
-bool Rx::clear(uint32_t now){return kernel_.clear_fault(now,health_);}
+void Rx::end(uint32_t now){if(!service(now,ServiceKind::invalidate))return;kernel_.invalidate(now,health_);phase_=Phase::closed;tn_={};rn_={};sid_=state_seq_=0;first_=false;bench_=false;health_=fc::Health{};}
+void Rx::fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.external_fault=true;kernel_.tick(now,health_);}
+void Rx::transport_fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.transport_fault=true;kernel_.tick(now,health_);}
+void Rx::restore_mock(uint32_t now){if(!service(now,ServiceKind::restore))return;health_.external_fault=false;kernel_.tick(now,health_);}
+bool Rx::clear(uint32_t now){if(!service(now,ServiceKind::clear))return false;return kernel_.clear_fault(now,health_);}
 void Rx::expire(uint32_t now){if((phase_==Phase::hello&&elapsed(now,phase_since_,admission_ms))||(phase_==Phase::confirm&&elapsed(now,phase_since_,handshake_ms))||(phase_==Phase::ready&&!first_&&elapsed(now,phase_since_,handshake_ms)))end(now);}
-void Rx::clock(uint32_t now){if(tick_set_){uint32_t d=now-last_tick_;max_tick_=std::max(max_tick_,d);if(d>tick_ms)health_.transport_fault=true;}tick_set_=true;last_tick_=now;kernel_.tick(now,health_);}
+void Rx::clock(uint32_t now){if(tick_set_){uint32_t d=now-last_tick_;max_tick_=std::max(max_tick_,d);if(d>tick_ms)health_.transport_fault=true;}tick_set_=true;last_tick_=now;if(!service(now,ServiceKind::tick))return;kernel_.tick(now,health_);}
 bool Rx::reply(Kind k,Response& response){auto p=make(k,tn_,rn_,sid_,k==Kind::READY?kernel_.state().generation:0);response.present=seal(p,Role::RX,rx_,tx_,key_,response.wire);return response.present;}
 bool Rx::challenge(const Packet& p,uint32_t now,Response& response){
     if(used_==history_max||seen(tx_history_,used_,p.tx))return false;
@@ -42,45 +48,92 @@ bool Rx::challenge(const Packet& p,uint32_t now,Response& response){
 }
 bool Rx::confirm(const Packet& p,uint32_t now,Response& response){
     if(!current(p))return false;
-    if(epoch_==UINT64_MAX||!kernel_.provision(++epoch_,sid_,tx_,now,health_)){end(now);return false;}
+    if(epoch_==UINT64_MAX){end(now);return false;}
+    if(!service(now,ServiceKind::provision))return false;
+    if(!kernel_.provision(++epoch_,sid_,tx_,now,health_)){end(now);return false;}
     phase_=Phase::ready;phase_since_=now;first_=false;state_seq_=0;if(!reply(Kind::READY,response)){end(now);return false;}return true;
 }
 void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow,BatchReport& result){
-    result.response=Response{};result.count=0;result.stop=false;result.stop_latency=0;result.stop_wire=Wire{};clock(now);expire(now);
-    if(overflow||n>queue_max||(n&&!events)){kernel_.batch(now,health_,nullptr,0,true);return;}
-    if(!bench_||phase_==Phase::closed)return;
-    if(phase_!=Phase::ready){if(kernel_.state().mode==fc::Mode::FAULT_LATCHED){end(now);return;}
-        for(std::size_t j=0;j<n;++j){Packet p;if(!open(events[j].wire.data(),events[j].length,Role::TX,events[j].source,tx_,rx_,key_,p))continue;if(!phase_window(now,events[j].ms,phase_since_,phase_==Phase::hello?admission_ms:handshake_ms)||uint32_t(now-events[j].ms)>=handshake_ms)continue;
-            if(phase_==Phase::hello&&p.kind==Kind::HELLO){if(challenge(p,now,result.response)||phase_==Phase::closed)break;}
-            if(phase_==Phase::confirm&&p.kind==Kind::CONFIRM&&current(p)){confirm(p,now,result.response);break;}}
+    result.response=Response{};result.count=0;result.stop=false;result.stop_latency=0;result.stop_wire=Wire{};clock(now);
+    if(service_.terminal){auth_.add_unexamined(n);return;}
+    expire(now);if(service_.terminal){auth_.add_unexamined(n);return;}
+    if(overflow||n>queue_max||(n&&!events)){auth_.add_unexamined(n);if(service(now,ServiceKind::batch))kernel_.batch(now,health_,nullptr,0,true);return;}
+    auto record=[&](std::size_t j,const Packet& p,Decision d){auth_.authenticated(uint8_t(p.kind),d,events[j].wire.data(),events[j].ms,now,uint8_t(phase_));};
+    auto identity=[&](const Packet& p){return p.tx!=tn_||p.rx!=rn_?Decision::nonce:Decision::session;};
+    if(!bench_||phase_==Phase::closed){
+        // At most one diagnostic-only authentication per drained batch, AFTER safe service.
+        // No reply, admission, freshness or nonce-history changes.
+        if(n){Packet p;if(open(events[0].wire.data(),events[0].length,Role::TX,events[0].source,tx_,rx_,key_,p))record(0,p,Decision::closed);else auth_.failed();auth_.add_unexamined(n-1);}
         return;
     }
-    // Authenticate all candidates before applying any ordinary control. STOP wins the whole batch.
-    auto& packets=work_;auto& admitted=admitted_;
-    for(std::size_t j=0;j<n;++j){auto& p=packets[j];admitted[j]=open(events[j].wire.data(),events[j].length,Role::TX,events[j].source,tx_,rx_,key_,p)&&p.kind==Kind::CONTROL&&current(p);
-        if(admitted[j]&&(get(p.body.data()+24,2)&8u)){
-            // Current authenticated nonce pair + STOP can only latch safe, never refresh.
-            fc::Event e{p.body.data(),28,tx_.data(),events[j].ms,epoch_,events[j].stamp.generation};
-            result.stop=true;result.stop_wire=events[j].wire;result.stop_latency=now-events[j].ms;
-            if(result.stop_latency>stop_ms)health_.transport_fault=true;
-            kernel_.batch(now,health_,&e,1);return;}}
-    // Single-event kernel calls permit exact accepted trace. Break on the same
-    // ARM/recovery transitions that terminate a frozen kernel batch.
-    for(std::size_t j=0;j<n;++j){if(!admitted[j])continue;auto& p=packets[j];const auto& q=events[j];auto before=kernel_.state();
-        if(q.stamp.epoch!=epoch_||q.stamp.generation!=p.generation||p.generation!=before.generation||p.seq<=before.last_seq)continue;
-        if(uint32_t(now-q.ms)<450)health_.calibration=true;
-        fc::Event e{p.body.data(),28,tx_.data(),q.ms,q.stamp.epoch,q.stamp.generation};auto after=kernel_.batch(now,health_,&e,1);
-        if(after.last_seq==p.seq&&after.last_seq!=before.last_seq){auto& a=result.accepted[result.count++];a.seq=p.seq;a.ms=q.ms;a.generation=p.generation;a.wire=q.wire;gp::decode(p.body.data(),28,gp::Kind::input,tx_.data(),tx_.data(),sid_,{4,6},a.frame);first_=true;}
-        if(after.generation!=before.generation||(before.mode==fc::Mode::DISARMED&&after.mode==fc::Mode::ARMED_IDLE))break;
+    if(phase_!=Phase::ready){
+        if(kernel_.state().mode==fc::Mode::FAULT_LATCHED){auth_.add_unexamined(n);end(now);return;}
+        for(std::size_t j=0;j<n;++j){
+            Packet p;
+            if(!open(events[j].wire.data(),events[j].length,Role::TX,events[j].source,tx_,rx_,key_,p)){auth_.failed();continue;}
+            if(!phase_window(now,events[j].ms,phase_since_,phase_==Phase::hello?admission_ms:handshake_ms)||uint32_t(now-events[j].ms)>=handshake_ms){record(j,p,Decision::window);continue;}
+            if(phase_==Phase::hello&&p.kind==Kind::HELLO){
+                bool ok=challenge(p,now,result.response);record(j,p,ok?Decision::accepted:Decision::kernel);
+                if(ok||phase_==Phase::closed||service_.terminal){auth_.add_unexamined(n-j-1);break;}
+                continue;
+            }
+            if(phase_==Phase::confirm&&p.kind==Kind::CONFIRM&&current(p)){
+                bool ok=confirm(p,now,result.response);record(j,p,ok?Decision::accepted:Decision::kernel);auth_.add_unexamined(n-j-1);break;
+            }
+            record(j,p,(p.kind==Kind::CONTROL||p.kind==Kind::CONFIRM)&&!current(p)?identity(p):Decision::kind);
+        }
+        return;
     }
-    return;
+    // Authenticate each examined candidate ONCE; preserve the original STOP prescan.
+    auto& packets=work_;auto& admitted=admitted_;
+    for(std::size_t j=0;j<n;++j){
+        auto& p=packets[j];admitted[j]=false;
+        if(!open(events[j].wire.data(),events[j].length,Role::TX,events[j].source,tx_,rx_,key_,p)){auth_.failed();continue;}
+        if(p.kind!=Kind::CONTROL){record(j,p,Decision::kind);continue;}
+        if(!current(p)){record(j,p,identity(p));continue;}
+        admitted[j]=true;
+        if(get(p.body.data()+24,2)&8u){
+            // Do not run ordinary controls before a current-pair STOP, even with stale gen/seq.
+            fc::Event e{p.body.data(),28,tx_.data(),events[j].ms,epoch_,events[j].stamp.generation};
+            const uint32_t latency=now-events[j].ms;
+            if(latency>stop_ms)health_.transport_fault=true;
+            bool ok=service(now,ServiceKind::batch);
+            if(ok){
+                kernel_.batch(now,health_,&e,1);
+                result.stop=true;result.stop_wire=events[j].wire;result.stop_latency=latency;
+            }
+            for(std::size_t k=0;k<j;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);
+            record(j,p,ok?Decision::stop:Decision::suppressed);auth_.add_unexamined(n-j-1);return;
+        }
+    }
+    for(std::size_t j=0;j<n;++j){
+        if(!admitted[j])continue;
+        auto& p=packets[j];const auto& q=events[j];auto before=kernel_.state();
+        if(q.stamp.epoch!=epoch_){record(j,p,Decision::epoch);continue;}
+        if(q.stamp.generation!=p.generation||p.generation!=before.generation){record(j,p,Decision::generation);continue;}
+        if(p.seq<=before.last_seq){record(j,p,p.seq==before.last_seq?Decision::duplicate:Decision::reverse);continue;}
+        if(uint32_t(now-q.ms)<450)health_.calibration=true;
+        fc::Event e{p.body.data(),28,tx_.data(),q.ms,q.stamp.epoch,q.stamp.generation};
+        if(!service(now,ServiceKind::batch)){
+            for(std::size_t k=j;k<n;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);
+            return;
+        }
+        auto after=kernel_.batch(now,health_,&e,1);
+        bool accepted=after.last_seq==p.seq&&after.last_seq!=before.last_seq;
+        if(accepted){auto& a=result.accepted[result.count++];a.seq=p.seq;a.ms=q.ms;a.generation=p.generation;a.wire=q.wire;gp::decode(p.body.data(),28,gp::Kind::input,tx_.data(),tx_.data(),sid_,{4,6},a.frame);first_=true;}
+        record(j,p,accepted?Decision::accepted:Decision::kernel);
+        if(after.generation!=before.generation||(before.mode==fc::Mode::DISARMED&&after.mode==fc::Mode::ARMED_IDLE)){
+            for(std::size_t k=j+1;k<n;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);
+            break;
+        }
+    }
 }
 BatchReport Rx::step(uint32_t now,const Queued* events,std::size_t n,bool overflow){BatchReport result;step_into(now,events,n,overflow,result);return result;}
 State Rx::snapshot() const{
     auto f=kernel_.state();State s;s.session=f.session;s.last_seq=f.last_seq;s.age=f.age_ms;s.mode=mode(f.mode);s.reason=reason(f.reason);s.enable=f.virtual_enable?1:0;s.flags=uint8_t(1|(health_.healthy()?2:0)|(health_.calibration?4:0));s.requested_throttle=f.requested_throttle;s.requested_steer=f.requested_steer;s.effective_throttle=f.effective_throttle;s.effective_steer=f.effective_steer;return s;
 }
 bool Rx::telemetry(uint32_t now,Wire& w){
-    clock(now);expire(now);
+    clock(now);if(service_.terminal)return false;expire(now);if(service_.terminal)return false;
     if(phase_!=Phase::ready)return false;
     if(state_seq_==UINT32_MAX){end(now);return false;}
     auto f=kernel_.state();State s=snapshot();
@@ -103,18 +156,29 @@ bool Tx::fresh(uint32_t now) const{
 }
 void Tx::tick(uint32_t now){if((phase_==Phase::hello||phase_==Phase::confirm)&&elapsed(now,phase_since_,handshake_ms))end();if(!fresh(now))neutral_required_=true;}
 bool Tx::receive(uint32_t now,uint32_t arrival,const uint8_t* b,std::size_t n,const Mac& source,Response& response){
-    response=Response{};tick(now);Packet p;if(!open(b,n,Role::RX,source,rx_,tx_,key_,p))return false;
-    if((phase_==Phase::hello||phase_==Phase::confirm)&&!phase_window(now,arrival,phase_since_,handshake_ms))return false;
+    response=Response{};tick(now);Packet p;
+    if(!open(b,n,Role::RX,source,rx_,tx_,key_,p)){auth_.failed();return false;}
+    const uint8_t phase=uint8_t(phase_);
+    auto record=[&](Decision d){auth_.authenticated(uint8_t(p.kind),d,b,arrival,now,phase);};
+    auto reject=[&](Decision d){record(d);return false;};
+    auto identity=[&](){return p.tx!=tn_||p.rx!=rn_?Decision::nonce:Decision::session;};
+    if(phase_==Phase::closed)return reject(Decision::closed);
+    if((phase_==Phase::hello||phase_==Phase::confirm)&&!phase_window(now,arrival,phase_since_,handshake_ms))return reject(Decision::window);
     if(phase_==Phase::hello&&p.kind==Kind::CHALLENGE&&p.tx==tn_&&rx_used_<history_max&&!seen(rx_history_,rx_used_,p.rx)){
-        rn_=p.rx;rx_history_[rx_used_++]=rn_;sid_=session_of(p);phase_=Phase::confirm;phase_since_=now;response.present=reply(Kind::CONFIRM,response.wire);if(!response.present)end();return response.present;}
-    if(phase_==Phase::confirm&&p.kind==Kind::READY&&current(p)){phase_=Phase::ready;generation_=p.generation;phase_since_=now;return true;}
-    if(phase_!=Phase::ready||p.kind!=Kind::STATE||!current(p)||p.seq<=last_state_seq_||p.generation<generation_)return false;
-    State s;if(!state_body(p,s)||s.last_seq>seq_||(has_state_&&s.last_seq<latest_.last_seq))return false;
+        rn_=p.rx;rx_history_[rx_used_++]=rn_;sid_=session_of(p);phase_=Phase::confirm;phase_since_=now;response.present=reply(Kind::CONFIRM,response.wire);if(!response.present)end();
+        record(response.present?Decision::accepted:Decision::kernel);return response.present;
+    }
+    if(phase_==Phase::confirm&&p.kind==Kind::READY&&current(p)){phase_=Phase::ready;generation_=p.generation;phase_since_=now;record(Decision::accepted);return true;}
+    if(phase_!=Phase::ready||p.kind!=Kind::STATE)return reject((p.kind==Kind::STATE||p.kind==Kind::READY)&&!current(p)?identity():Decision::kind);
+    if(!current(p))return reject(identity());
+    if(p.seq<=last_state_seq_)return reject(p.seq==last_state_seq_?Decision::duplicate:Decision::reverse);
+    if(p.generation<generation_)return reject(Decision::generation);
+    State s;if(!state_body(p,s)||s.last_seq>seq_||(has_state_&&s.last_seq<latest_.last_seq))return reject(Decision::kernel);
     const auto queued_age=uint32_t(now-arrival);
-    if(queued_age>=state_ms||(has_state_&&uint32_t(arrival-last_state_ms_)>=half)||uint32_t(arrival-phase_since_)>=half)return false;
-    if((s.mode==2||s.mode==3)&&queued_age>=450-s.age)return false;
+    if(queued_age>=state_ms||(has_state_&&uint32_t(arrival-last_state_ms_)>=half)||uint32_t(arrival-phase_since_)>=half)return reject(Decision::window);
+    if((s.mode==2||s.mode==3)&&queued_age>=450-s.age)return reject(Decision::window);
     if(!fresh(now)||p.generation!=generation_)neutral_required_=true;
-    latest_=s;last_state_seq_=p.seq;last_state_ms_=arrival;generation_=p.generation;has_state_=true;return true;
+    latest_=s;last_state_seq_=p.seq;last_state_ms_=arrival;generation_=p.generation;has_state_=true;record(Decision::accepted);return true;
 }
 bool Tx::control(uint32_t now,const gp::Frame& actual,Wire& w){
     tick(now);if(phase_!=Phase::ready)return false;

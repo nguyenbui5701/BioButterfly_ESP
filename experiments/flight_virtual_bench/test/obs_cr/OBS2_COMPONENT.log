@@ -1,0 +1,39 @@
+OBS1 focused offline component evidence — 2026-12-04
+Exact implementation parent 15c614c1173cd327c5d4ac5d4ffa87a9c90a0b18
+Toolchain: g++ (Debian 14.2.0-19) 14.2.0; Python 3.13.5.
+Isolated local files; git ls-remote failed: Could not resolve host: github.com.
+Commands executed (no target build):
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -I. test_obs_service.cpp -o obs_service_test && ./obs_service_test
+OBS_SERVICE focused native: boundary 9999/10000/10001, wrap/reversal, terminal, disabled, call-kind accounting PASS
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -I. test_obs_auth.cpp -o obs_auth_test && ./obs_auth_test
+OBS_AUTH focused native: counts, STOP/closed separation, prefix length, bounded ring, drop/saturation PASS
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -I. test_obs_emit.cpp -o obs_emit_test && ./obs_emit_test
+OBS_EMIT focused native: explicit window, callback completion, 80-byte prefix, bounded overflow PASS
+python -B test_obs_runtime.py
+test_bad_command_terminal (__main__.Tests.test_bad_command_terminal) ... ok
+test_boot_generation_zero (__main__.Tests.test_boot_generation_zero) ... ok
+test_independent_authority (__main__.Tests.test_independent_authority) ... ok
+test_info_repeat (__main__.Tests.test_info_repeat) ... ok
+test_missing_ack_terminal (__main__.Tests.test_missing_ack_terminal) ... ok
+test_mutation (__main__.Tests.test_mutation) ... ok
+test_passive_prefix (__main__.Tests.test_passive_prefix) ... ok
+test_reset_live_and_noise (__main__.Tests.test_reset_live_and_noise) ... ok
+test_reset_without_contemporaneous_state (__main__.Tests.test_reset_without_contemporaneous_state) ... ok
+test_tick_and_counter (__main__.Tests.test_tick_and_counter) ... ok
+test_unsafe_close (__main__.Tests.test_unsafe_close) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.007s
+
+OK
+Exact local Git blobs matched on upload:
+obs_service.h d36f1fc5e8ae43929a70afccca59f420569b5c9e
+test_obs_service.cpp 1c73abe21a9441e64538bfd8b622cc88ba8eca64
+obs_auth.h d23e2d9297a38a9e439d5b3bfba5707ff66841db
+test_obs_auth.cpp c7201e44cdf7d35c7a5de9fcb449c3a23596081a
+obs_emit.h 11690b257d9a104711fc00f2301a6749e5d7f320
+test_obs_emit.cpp a71a50ecf6af11d8fb990e227fa9c24c156d60f5
+obs_runtime.py 41856d927ed0f34e008cd8325b83281c3a2e3ad9
+test_obs_runtime.py b0c6be2390a982a8fa6b12320db5a049273c6cf1
+obs_archive.py cf42483f2be55c01b7d39bc4c1695732dd3a002a (dependency only; old campaign not rerun)
+Integrated adapter native parity NOT_RUN; target compile NOT_RUN; complete I3 semantic verification NOT_RUN. No gate promoted. Hardware operations zero.

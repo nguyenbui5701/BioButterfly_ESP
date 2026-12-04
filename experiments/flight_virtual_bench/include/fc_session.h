@@ -1,6 +1,8 @@
 #pragma once
 #include "fc_link.h"
 #include "fc_safety.h"
+#include "obs_service.h"
+#include "obs_auth.h"
 #include <array>
 namespace fcl {
 constexpr uint32_t admission_ms=10000, handshake_ms=2000, state_ms=450, tick_ms=10, stop_ms=50;
@@ -26,13 +28,16 @@ struct Response { bool present=false; Wire wire{}; };
 struct Accepted { uint32_t seq=0,ms=0; uint64_t generation=0; gp::Frame frame{}; Wire wire{}; };
 struct BatchReport { Response response{}; std::array<Accepted,queue_max> accepted{}; std::size_t count=0; bool stop=false; uint32_t stop_latency=0; Wire stop_wire{}; };
 class Rx {
-    Mac tx_,rx_; Key key_; Entropy entropy_; fc::Supervisor kernel_{}; fc::Health health_{};
+    Mac tx_,rx_; Key key_; Entropy entropy_; fc::Supervisor kernel_{}; fc::Health health_{}; ServiceClock service_{}; AuthDiagnostics auth_{}; bool service(uint32_t,ServiceKind);
     Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,state_seq_=0,last_tick_=0,max_tick_=0;
     uint64_t epoch_=0; bool tick_set_=false,first_=false,bench_=false;
     std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::array<uint32_t,history_max> sid_history_{}; std::size_t used_=0; std::array<Packet,queue_max> work_{}; std::array<bool,queue_max> admitted_{};
     bool current(const Packet&) const; bool reply(Kind,Response&); void expire(uint32_t); void clock(uint32_t); bool challenge(const Packet&,uint32_t,Response&); bool confirm(const Packet&,uint32_t,Response&);
 public:
     Rx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
+    AuthDiagnostics& diagnostics(){return auth_;}
+    bool start_service_clock(ServiceClock::Clock fn,void* ctx){return service_.start(fn,ctx);}
+    const ServiceClock& service_clock() const{return service_;}
     bool begin(uint32_t now,bool bench_only); void end(uint32_t now); void fault(uint32_t now); void transport_fault(uint32_t now); void restore_mock(uint32_t now); bool clear(uint32_t now);
     void step_into(uint32_t now,const Queued*,std::size_t,bool queue_fault,BatchReport&);
     BatchReport step(uint32_t now,const Queued*,std::size_t,bool queue_fault=false);
@@ -43,11 +48,12 @@ public:
 };
 class Tx {
     Mac tx_,rx_; Key key_; Entropy entropy_; Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,seq_=0,last_state_seq_=0,last_state_ms_=0; uint64_t generation_=0;
-    State latest_{}; bool has_state_=false,neutral_required_=true;
+    AuthDiagnostics auth_{}; State latest_{}; bool has_state_=false,neutral_required_=true;
     std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::size_t tx_used_=0,rx_used_=0;
     bool reply(Kind,Wire&); bool current(const Packet&) const; bool fresh(uint32_t) const;
 public:
     Tx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
+    AuthDiagnostics& diagnostics(){return auth_;}
     bool begin(uint32_t now,bool calibrated,Wire&); void end(); void tick(uint32_t now);
     bool receive(uint32_t now,uint32_t arrival,const uint8_t*,std::size_t,const Mac&,Response&);
     bool receive(uint32_t now,const uint8_t* b,std::size_t n,const Mac& p,Response& r){return receive(now,now,b,n,p,r);}

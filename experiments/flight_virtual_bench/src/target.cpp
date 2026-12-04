@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <cstring>
 #include "fc_session.h"
+#include "obs_emit.h"
 #include "local_config.h"
 #include "fc_app_key.h"
 #if ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(4,4,7)
@@ -56,18 +57,57 @@ Tx endpoint(tx_addr,rx_addr,appkey(),{rng,nullptr});gp::Calibration calibration[
 Rx endpoint(tx_addr,rx_addr,appkey(),{rng,nullptr});gp::Frame last_input{};uint32_t last_input_ms=0;bool last_input_valid=false;bool priority=false;
 #endif
 Response pending;
+uint64_t obs_boot=0;
+EmissionTrace emission;
+uint32_t obs_millis(void*){return millis();}
+#if defined(FCL_RX)
+uint64_t obs_local_id=0;
+#endif
+#if defined(FCL_RX)
+uint32_t service_micros(void*){return micros();}
+#endif
 void on_receive(const uint8_t* mac,const uint8_t* data,int length){Mac p{};if(mac)p=address(mac);inbox.push(data,length<0?0:std::size_t(length),p,[]{return millis();});}
 void on_send(const uint8_t* mac,esp_now_send_status_t status){lock.lock();if(completion.present)completion.overflow=true;else{completion.present=true;completion.ok=status==ESP_NOW_SEND_SUCCESS;completion.ms=millis();completion.peer=mac?address(mac):Mac{};}lock.unlock();}
 Completion take_completion(){lock.lock();Completion c=completion;completion=Completion{};lock.unlock();return c;}
 bool init_radio(){if(!key_valid(appkey())||std::all_of(pmk,pmk+16,[](uint8_t v){return v==0;})||std::all_of(lmk,lmk+16,[](uint8_t v){return v==0;})||tx_addr==rx_addr||!std::memcmp(fc_app_key,pmk,16)||!std::memcmp(fc_app_key+16,pmk,16)||!std::memcmp(fc_app_key,lmk,16)||!std::memcmp(fc_app_key+16,lmk,16))return false;WiFi.persistent(false);if(!WiFi.mode(WIFI_STA))return false;WiFi.setAutoReconnect(false);auto d=esp_wifi_disconnect();if(d!=ESP_OK&&d!=ESP_ERR_WIFI_NOT_CONNECT)return false;if(esp_wifi_set_ps(WIFI_PS_NONE)!=ESP_OK||esp_wifi_set_channel(6,WIFI_SECOND_CHAN_NONE)!=ESP_OK||!channel_ok())return false;uint8_t actual[6]{};if(esp_wifi_get_mac(WIFI_IF_STA,actual)!=ESP_OK||address(actual)!=self)return false;if(esp_now_init()!=ESP_OK||esp_now_set_pmk(pmk)!=ESP_OK)return false;esp_now_peer_info_t p{};std::memcpy(p.peer_addr,other.data(),6);std::memcpy(p.lmk,lmk,16);p.channel=6;p.ifidx=WIFI_IF_STA;p.encrypt=true;return esp_now_add_peer(&p)==ESP_OK&&esp_now_register_recv_cb(on_receive)==ESP_OK&&esp_now_register_send_cb(on_send)==ESP_OK;}
-void fault(const char* why){if(!halted){halted=true;trace.end();pending=Response{};
+#if defined(FCL_RX)
+void local_row(const char* event,const State& s,uint64_t gen,uint32_t now,Phase phase){
+    logs.add("FC_OBS_LOCAL boot=%016llx id=%llu event=%s ms=%lu phase=%u session=%08lX generation=%llu last_seq=%lu age=%lu mode=%u reason=%u enable=%u flags=%u requested=%u,%d effective=%u,%d\n",(unsigned long long)obs_boot,(unsigned long long)++obs_local_id,event,(unsigned long)now,unsigned(phase),(unsigned long)s.session,(unsigned long long)gen,(unsigned long)s.last_seq,(unsigned long)s.age,unsigned(s.mode),unsigned(s.reason),unsigned(s.enable),unsigned(s.flags),unsigned(s.requested_throttle),int(s.requested_steer),unsigned(s.effective_throttle),int(s.effective_steer));
+}
+void local_snapshot(const char* event){auto f=endpoint.state();local_row(event,endpoint.snapshot(),f.generation,millis(),endpoint.phase());}
+#endif
+void obs_status(){
+    auto& a=endpoint.diagnostics();
+    logs.add("FC_OBS_EMIT_STATUS boot=%016llx total=%llu pending=%u stored=%u active=%u overflow=%u\n",(unsigned long long)obs_boot,(unsigned long long)emission.total,unsigned(emission.pending),unsigned(emission.size()),unsigned(emission.active),unsigned(emission.overflow));
+    logs.add("FC_OBS_AUTH boot=%016llx phase=%u examined=%llu auth=%llu open_failed=%llu unexamined=%llu drop=%llu pending=%u saturated=%u\n",(unsigned long long)obs_boot,unsigned(endpoint.phase()),(unsigned long long)a.examined,(unsigned long long)a.auth_valid,(unsigned long long)a.open_failed,(unsigned long long)a.unexamined,(unsigned long long)a.drop,unsigned(a.pending()),unsigned(a.saturated));
+    // All thirteen terminal counters per kind in fixed hex order, each line <320 bytes.
+    for(unsigned k=1;k<=6;++k){
+        const auto& c=a.counts[k];
+        logs.add("FC_OBS_KIND boot=%016llx kind=%u values=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx\n",(unsigned long long)obs_boot,k,(unsigned long long)c[0],(unsigned long long)c[1],(unsigned long long)c[2],(unsigned long long)c[3],(unsigned long long)c[4],(unsigned long long)c[5],(unsigned long long)c[6],(unsigned long long)c[7],(unsigned long long)c[8],(unsigned long long)c[9],(unsigned long long)c[10],(unsigned long long)c[11],(unsigned long long)c[12]);
+    }
+}
+void obs_pump(){
+    if(logs.count>=8)return;
+    auto& a=endpoint.diagnostics();const auto* w=(endpoint.phase()==Phase::closed||halted)?a.front():nullptr;
+    if(!w){const auto* x=emission.front();if(!x)return;char hex[161]{};static const char digits[]="0123456789abcdef";for(unsigned i=0;i<80;++i){hex[2*i]=digits[x->prefix[i]>>4];hex[2*i+1]=digits[x->prefix[i]&15];}if(logs.add("FC_OBS_EMIT boot=%016llx id=%llu sent_ms=%lu mac_ms=%lu prefix=%s\n",(unsigned long long)obs_boot,(unsigned long long)x->id,(unsigned long)x->sent_ms,(unsigned long)x->mac_ms,hex))emission.pop();return;}
+    char hex[161]{};static const char digits[]="0123456789abcdef";
+    for(unsigned i=0;i<80;++i){hex[2*i]=digits[w->prefix[i]>>4];hex[2*i+1]=digits[w->prefix[i]&15];}
+    if(logs.add("FC_OBS_REJECT boot=%016llx id=%llu arrival=%lu decision_ms=%lu phase=%u kind=%u reason=%u prefix=%s\n",(unsigned long long)obs_boot,(unsigned long long)w->event,(unsigned long)w->arrival,(unsigned long)w->decision_ms,unsigned(w->phase),unsigned(w->kind),unsigned(w->reason),hex))a.pop();
+}
+void fault(const char* why){if(!halted){halted=true;trace.end();emission.cancel();pending=Response{};
 #if defined(FCL_TX)
     endpoint.end();latest=gp::Frame{};
 #else
-    endpoint.transport_fault(millis());inbox.publish(endpoint.stamp());last_input_valid=false;
+    endpoint.transport_fault(millis());inbox.publish(endpoint.stamp());last_input_valid=false;local_snapshot("fault");
 #endif
     logs.add("FC_FAULT role=%s reason=%s ms=%lu\n",role,why,(unsigned long)millis());}}
-bool send_wire(const Wire& w,uint32_t now){if(halted||!gate.start(now))return false;if(esp_now_send(other.data(),w.data(),w.size())!=ESP_OK){gate.complete(false);fault("send_error");return false;}++sent;return true;}
+bool send_wire(const Wire& w,uint32_t now){if(halted||!gate.start(now))return false;if(esp_now_send(other.data(),w.data(),w.size())!=ESP_OK){gate.complete(false);fault("send_error");return false;}++sent;
+#if defined(FCL_TX)
+    if(w[3]==uint8_t(Kind::CONTROL))emission.sent(w.data(),now);
+#else
+    if(w[3]==uint8_t(Kind::STATE))emission.sent(w.data(),now);
+#endif
+    return true;}
 void queue_response(const Response& r){if(!r.present)return;if(pending.present){fault("response_overlap");return;}pending=r;}
 bool line(char (&out)[48]){static char buf[48]{};static unsigned n=0;static bool bad=false;for(unsigned i=0;i<48&&Serial.available();++i){int c=Serial.read();if(c=='\r')continue;if(c=='\n'){bool ok=n&&!bad;if(ok){buf[n]=0;std::memcpy(out,buf,n+1);}n=0;bad=false;return ok;}if(c<32||c>126||n==47)bad=true;else buf[n++]=char(c);}return false;}
 void info(){logs.add("ROLE=%s FC_LINK_V1 ready=%u build=%s sdk=%s channel_ok=%u encrypted=%u key_ready=%u BENCH_ONLY=1\n",role,unsigned(radio_ready&&!halted),FC_BUILD_SHA,ESP.getSdkVersion(),unsigned(radio_ready&&channel_ok()),unsigned(radio_ready),unsigned(radio_ready));}
@@ -77,20 +117,24 @@ bool fresh_sample(gp::Frame& f,uint32_t now){f=gp::Frame{};f.kind=gp::Kind::inpu
 void input_poll(uint32_t now){if(uint32_t(now-last_buttons)>=5){last_buttons=now;uint16_t bits=0;buttons_valid=gp_board::read_pressed(bits);if(buttons_valid)for(unsigned i=0;i<6;++i)buttons[i].sample((bits&(1u<<i))!=0,now);}if(collecting&&uint32_t(now-last_sample)>=50){last_sample=now;if(!gp_board::read_raw(raw)){collecting=false;calibrated=false;fault("cal_read");return;}for(unsigned i=0;i<4;++i)if(!calibration[i].observe(raw[i])){collecting=false;calibrated=false;fault("cal_range");return;}}}
 void tx_slot(uint32_t now){if(endpoint.phase()!=Phase::ready)return;auto before=slots.scheduled;if(!slots.due(now))return;auto n=uint32_t(slots.scheduled-before);if(n>1)trace.add(before+1,n-1,now,'K');gp::Frame f{};bool ok=fresh_sample(f,now);latest=f;Wire w{};char outcome='K';if(paused){outcome='P';++pause_count;}else if(!ok){outcome='I';++invalid;}else if(!gate.busy&&!pending.present&&endpoint.control(now,f,w)){outcome=send_wire(w,now)?'S':'E';}if(outcome!='S')++skipped;trace.add(slots.scheduled,1,now,outcome,outcome=='S'?&w:nullptr);}
 #endif
-void command(const char* s,uint32_t now){if(!std::strcmp(s,"info")){info();return;}if(!std::strcmp(s,"status")){logs.add("FC_STATUS role=%s phase=%u scheduled=%llu skipped=%llu sent=%llu mac_ok=%llu invalid=%llu pause=%llu max_loop=%lu trace_overflow=%u fault=%u pending=%u\n",role,unsigned(endpoint.phase()),(unsigned long long)slots.scheduled,(unsigned long long)(slots.skipped+skipped),(unsigned long long)sent,(unsigned long long)mac_ok,(unsigned long long)invalid,(unsigned long long)pause_count,(unsigned long)max_loop,unsigned(trace.overflow),unsigned(halted),unsigned(gate.busy));return;}if(!std::strcmp(s,"end")){trace.end();pending=Response{};
+void command(const char* s,uint32_t now){if(!std::strcmp(s,"info")){info();return;}if(!std::strcmp(s,"status")){
+#if defined(FCL_RX)
+    const auto& c=endpoint.service_clock();logs.add("FC_OBS_TICK boot=%016llx calls=%llu max_us=%lu over=%llu reversal=%llu terminal=%u kinds=%llx,%llx,%llx,%llx,%llx,%llx,%llx\n",(unsigned long long)obs_boot,(unsigned long long)c.calls,(unsigned long)c.max_us,(unsigned long long)c.over,(unsigned long long)c.reversals,unsigned(c.terminal),(unsigned long long)c.by_kind[0],(unsigned long long)c.by_kind[1],(unsigned long long)c.by_kind[2],(unsigned long long)c.by_kind[3],(unsigned long long)c.by_kind[4],(unsigned long long)c.by_kind[5],(unsigned long long)c.by_kind[6]);
+#endif
+    obs_status();logs.add("FC_STATUS role=%s phase=%u scheduled=%llu skipped=%llu sent=%llu mac_ok=%llu invalid=%llu pause=%llu max_loop=%lu trace_overflow=%u fault=%u pending=%u\n",role,unsigned(endpoint.phase()),(unsigned long long)slots.scheduled,(unsigned long long)(slots.skipped+skipped),(unsigned long long)sent,(unsigned long long)mac_ok,(unsigned long long)invalid,(unsigned long long)pause_count,(unsigned long)max_loop,unsigned(trace.overflow),unsigned(halted),unsigned(gate.busy));return;}if(!std::strcmp(s,"end")){trace.end();emission.stop();pending=Response{};
 #if defined(FCL_TX)
     endpoint.end();latest=gp::Frame{};paused=false;
 #else
-    endpoint.end(now);inbox.publish(endpoint.stamp());last_input_valid=false;
+    endpoint.end(now);inbox.publish(endpoint.stamp());last_input_valid=false;local_snapshot("end");
 #endif
-    logs.add("FC_END role=%s ms=%lu\n",role,(unsigned long)now);return;}if(!std::strcmp(s,"dump")&&endpoint.phase()==Phase::closed&&!gate.busy){trace.dump();return;}if(halted||!radio_ready||trace.dumping){logs.add("FC_COMMAND_BLOCKED\n");return;}if(!std::strcmp(s,"capture")&&endpoint.phase()==Phase::ready){trace.start();logs.add("FC_CAPTURE role=%s ms=%lu\n",role,(unsigned long)now);return;}
+    logs.add("FC_END role=%s ms=%lu\n",role,(unsigned long)now);return;}if(!std::strcmp(s,"dump")&&endpoint.phase()==Phase::closed&&!gate.busy){trace.dump();return;}if(halted||!radio_ready||trace.dumping){logs.add("FC_COMMAND_BLOCKED\n");return;}if(!std::strcmp(s,"obs witness")&&endpoint.phase()==Phase::ready&&emission.start()){logs.add("FC_OBS_WITNESS_START boot=%016llx ms=%lu\n",(unsigned long long)obs_boot,(unsigned long)now);return;}if(!std::strcmp(s,"obs witness end")&&endpoint.phase()==Phase::ready&&emission.active){emission.stop();logs.add("FC_OBS_WITNESS_END boot=%016llx ms=%lu\n",(unsigned long long)obs_boot,(unsigned long)now);return;}if(!std::strcmp(s,"capture")&&endpoint.phase()==Phase::ready){trace.start();logs.add("FC_CAPTURE role=%s ms=%lu\n",role,(unsigned long)now);return;}
 #if defined(FCL_TX)
     if(endpoint.phase()==Phase::closed&&!gate.busy&&!std::strcmp(s,"cal center")){uint16_t bits=0;calibrated=false;collecting=gp_board::read_raw(raw)&&gp_board::read_pressed(bits)&&bits==0;for(unsigned i=0;i<4;++i)collecting=(raw[i]>=200&&raw[i]<=3895&&calibration[i].set_center(raw[i]))&&collecting;logs.add("CAL_CENTER ok=%u raw=%u,%u,%u,%u\n",unsigned(collecting),raw[0],raw[1],raw[2],raw[3]);return;}
     if(endpoint.phase()==Phase::closed&&collecting&&!std::strcmp(s,"cal finish")){collecting=false;calibrated=true;for(unsigned i=0;i<4;++i){calibrated=calibration[i].finish()&&calibrated;logs.add("CAL axis=%u low=%u center=%u high=%u complete=%u\n",i,calibration[i].low,calibration[i].center,calibration[i].high,unsigned(calibration[i].complete));}gp::Frame f{};calibrated=fresh_sample(f,now)&&!f.buttons&&f.axes[0]==0&&f.axes[1]==0&&f.axes[2]==0&&f.axes[3]==0;logs.add("CAL_RESULT ok=%u\n",unsigned(calibrated));return;}
     if(!std::strcmp(s,"begin")&&!gate.busy){Wire w{};if(endpoint.begin(now,calibrated,w)){Response r;r.present=true;r.wire=w;queue_response(r);logs.add("FC_BEGIN role=TX\n");return;}}
     if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"pause")){paused=true;logs.add("FC_PAUSE ms=%lu\n",(unsigned long)now);return;}if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"resume")){paused=false;logs.add("FC_RESUME ms=%lu\n",(unsigned long)now);return;}
 #else
-    if(!std::strcmp(s,"bench start")&&!gate.busy&&endpoint.begin(now,true)){logs.add("FC_BEGIN role=RX BENCH_ONLY=1\n");return;}
+    if(!std::strcmp(s,"bench start")&&!gate.busy&&endpoint.begin(now,true)){local_snapshot("pre_ready");logs.add("FC_BEGIN role=RX BENCH_ONLY=1\n");return;}
     if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"mock fault")){endpoint.fault(now);inbox.publish(endpoint.stamp());priority=true;logs.add("FC_MOCK_FAULT ms=%lu\n",(unsigned long)now);return;}
     if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"mock restore")){endpoint.restore_mock(now);priority=true;logs.add("FC_MOCK_RESTORED ms=%lu\n",(unsigned long)now);return;}
     if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"mock clear")){bool ok=endpoint.clear(now);inbox.publish(endpoint.stamp());priority=true;logs.add("FC_MOCK_CLEAR ok=%u ms=%lu\n",unsigned(ok),(unsigned long)now);return;}
@@ -99,29 +143,43 @@ void command(const char* s,uint32_t now){if(!std::strcmp(s,"info")){info();retur
 std::array<Queued,queue_max> batch;
 #if defined(FCL_RX)
 BatchReport report;
-void rx_transition(const fc::FC_STATE_V1& before,const fc::FC_STATE_V1& after,uint32_t now,uint32_t safe){if(before.generation!=after.generation||before.mode!=after.mode||before.reason!=after.reason){priority=true;last_input_valid=false;logs.add("FC_TRANSITION ms=%lu safe_ms=%lu session=%08lX gen=%llu mode=%u reason=%u last_seq=%lu age=%lu\n",(unsigned long)now,(unsigned long)safe,(unsigned long)after.session,(unsigned long long)after.generation,unsigned(after.mode),unsigned(after.reason),(unsigned long)after.last_seq,(unsigned long)after.age_ms);}if(before.mode!=fc::Mode::FAILSAFE_STOP&&after.mode==fc::Mode::FAILSAFE_STOP&&after.reason==fc::Reason::timeout){auto age=uint32_t(after.age_ms+uint32_t(safe-now));logs.add("FC_STALE last_valid=%lu safe_ms=%lu age=%lu\n",(unsigned long)(now-after.age_ms),(unsigned long)safe,(unsigned long)age);if(age>500)fault("stale_deadline");}}
-void rx_tick(){auto start=millis();auto before=endpoint.state();endpoint.step_into(start,nullptr,0,false,report);auto after=endpoint.state();rx_transition(before,after,start,millis());inbox.publish(endpoint.stamp());}
+void rx_transition(const fc::FC_STATE_V1& before,const fc::FC_STATE_V1& after,uint32_t now,uint32_t safe){if(before.generation!=after.generation||before.mode!=after.mode||before.reason!=after.reason){priority=true;last_input_valid=false;local_snapshot("transition");logs.add("FC_TRANSITION ms=%lu safe_ms=%lu session=%08lX gen=%llu mode=%u reason=%u last_seq=%lu age=%lu\n",(unsigned long)now,(unsigned long)safe,(unsigned long)after.session,(unsigned long long)after.generation,unsigned(after.mode),unsigned(after.reason),(unsigned long)after.last_seq,(unsigned long)after.age_ms);}if(before.mode!=fc::Mode::FAILSAFE_STOP&&after.mode==fc::Mode::FAILSAFE_STOP&&after.reason==fc::Reason::timeout){auto age=uint32_t(after.age_ms+uint32_t(safe-now));logs.add("FC_STALE last_valid=%lu safe_ms=%lu age=%lu\n",(unsigned long)(now-after.age_ms),(unsigned long)safe,(unsigned long)age);if(age>500)fault("stale_deadline");}}
+void rx_tick(){auto start=millis();auto before=endpoint.state();endpoint.step_into(start,nullptr,0,false,report);auto after=endpoint.state();rx_transition(before,after,start,millis());inbox.publish(endpoint.stamp());if(endpoint.service_clock().terminal)fault("kernel_deadline_us");}
 #endif
 }
-void setup(){Serial.begin(115200);radio_ready=init_radio();
+void setup(){Serial.begin(115200);
+#if defined(FCL_RX)
+    const auto boot_state=endpoint.snapshot();const auto boot_gen=endpoint.state().generation;const auto boot_ms=millis();
+#endif
+    radio_ready=init_radio();
 #if defined(FCL_TX)
     radio_ready=radio_ready&&gp_board::init();
 #else
     inbox.publish(endpoint.stamp());
 #endif
-    info();if(!radio_ready)fault("init");}
+    if(radio_ready){if(!rng(nullptr,reinterpret_cast<uint8_t*>(&obs_boot),sizeof(obs_boot))||!obs_boot)radio_ready=false;}
+    if(!endpoint.diagnostics().set_clock(obs_millis,nullptr))radio_ready=false;
+    info();logs.add("FC_OBS_BOOT role=%s boot=%016llx ms=%lu\n",role,(unsigned long long)obs_boot,(unsigned long)millis());
+#if defined(FCL_RX)
+    local_row("boot",boot_state,boot_gen,boot_ms,Phase::closed);
+#endif
+    if(!radio_ready)fault("init");
+#if defined(FCL_RX)
+    if(!endpoint.start_service_clock(service_micros,nullptr))fault("service_clock_init");
+#endif
+}
 void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previous);max_loop=std::max(max_loop,gap);if(gap>10)fault("loop_deadline");}loop_set=true;loop_previous=now;
 #if defined(FCL_RX)
     rx_tick();
 #endif
-    auto c=take_completion();if(c.overflow||(c.present&&(!gate.busy||c.peer!=other||uint32_t(c.ms-gate.since)>=500||!gate.complete(c.ok))))fault("callback");else if(c.present)++mac_ok;if(!gate.tick(now))fault("callback_timeout");
+    auto c=take_completion();if(c.overflow||(c.present&&(!gate.busy||c.peer!=other||uint32_t(c.ms-gate.since)>=500||!gate.complete(c.ok))))fault("callback");else if(c.present){++mac_ok;emission.complete(c.ms);}if(!gate.tick(now))fault("callback_timeout");
     if(radio_ready&&!channel_ok())fault("channel");bool overflow=false;auto n=inbox.drain(batch,overflow);now=millis();
 #if defined(FCL_TX)
-    if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();if(!halted)for(std::size_t j=0;j<n;++j){Response r;if(endpoint.receive(now,batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r))queue_response(r);}if(was!=Phase::ready&&endpoint.phase()==Phase::ready){slots=Slots{};slots.start(now);paused=false;}
+    if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();if(!halted)for(std::size_t j=0;j<n;++j){Response r;if(endpoint.receive(now,batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r))queue_response(r);}else endpoint.diagnostics().add_unexamined(n);if(was!=Phase::ready&&endpoint.phase()==Phase::ready){slots=Slots{};slots.start(now);paused=false;}
     if(!halted)input_poll(now);
 #else
-    auto before=endpoint.state();auto phase_before=endpoint.phase();endpoint.step_into(now,batch.data(),n,overflow,report);auto& result=report;auto after=endpoint.state();const uint32_t safe=millis();inbox.publish(endpoint.stamp());queue_response(result.response);
-    if(phase_before!=Phase::ready&&endpoint.phase()==Phase::ready){slots=Slots{};slots.start(now);priority=true;}
+    auto before=endpoint.state();auto phase_before=endpoint.phase();endpoint.step_into(now,batch.data(),n,overflow,report);auto& result=report;auto after=endpoint.state();const uint32_t safe=millis();inbox.publish(endpoint.stamp());if(endpoint.service_clock().terminal)fault("kernel_deadline_us");else queue_response(result.response);
+    if(phase_before!=endpoint.phase()){if(endpoint.phase()==Phase::ready){slots=Slots{};slots.start(now);priority=true;local_snapshot("ready");}else if(endpoint.phase()==Phase::confirm)local_snapshot("pre_ready");}
     rx_transition(before,after,now,safe);
     if(result.stop){auto latency=uint32_t(safe-(now-result.stop_latency));trace.add(get(result.stop_wire.data()+44,4),1,now-result.stop_latency,'B',&result.stop_wire);logs.add("FC_STOP rx_ms=%lu safe_ms=%lu latency=%lu\n",(unsigned long)(now-result.stop_latency),(unsigned long)safe,(unsigned long)latency);if(latency>50)fault("stop_deadline");}
     for(std::size_t j=0;j<result.count;++j){const auto& a=result.accepted[j];trace.add(a.seq,1,a.ms,'R',&a.wire);last_input=a.frame;last_input_ms=a.ms;last_input_valid=true;}
@@ -129,7 +187,7 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
 #endif
     now=millis();char cmd[48]{};if(line(cmd)){
 #if defined(FCL_RX)
-    auto before=endpoint.state();command(cmd,now);rx_transition(before,endpoint.state(),now,millis());
+    auto before=endpoint.state();command(cmd,now);rx_transition(before,endpoint.state(),now,millis());if(endpoint.service_clock().terminal)fault("kernel_deadline_us");
 #else
     command(cmd,now);
 #endif
@@ -137,16 +195,17 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
 #if defined(FCL_TX)
     if(!halted)tx_slot(now);
 #else
-    if(endpoint.phase()==Phase::ready&&!halted){if(slots.due(now))priority=true;if(priority&&!gate.busy&&!pending.present){Wire w{};auto before=endpoint.state();bool ok=endpoint.telemetry(now,w);auto after=endpoint.state();rx_transition(before,after,now,millis());inbox.publish(endpoint.stamp());if(ok){priority=false;send_wire(w,millis());}else fault("state_invalid");}}
+    if(endpoint.phase()==Phase::ready&&!halted){if(slots.due(now))priority=true;if(priority&&!gate.busy&&!pending.present){Wire w{};auto before=endpoint.state();bool ok=endpoint.telemetry(now,w);auto after=endpoint.state();rx_transition(before,after,now,millis());inbox.publish(endpoint.stamp());if(endpoint.service_clock().terminal)fault("kernel_deadline_us");else if(ok){priority=false;send_wire(w,millis());}else fault("state_invalid");}}
 #endif
     if(endpoint.phase()==Phase::ready&&uint32_t(now-last_live)>=200){last_live=now;
 #if defined(FCL_TX)
         logs.add("FC_TX ms=%lu valid=%u axes=%d,%d,%d,%d buttons=%04X slot=%llu\n",(unsigned long)now,unsigned(latest.flags==3),latest.axes[0],latest.axes[1],latest.axes[2],latest.axes[3],unsigned(latest.buttons),(unsigned long long)slots.scheduled);State s;bool known=endpoint.monitor(now,s);state_log("FC_TX_STATE",s,known,known?endpoint.generation():0,now);
 #else
-        auto f=endpoint.state();bool valid=last_input_valid&&f.last_seq==last_input.seq&&uint32_t(now-last_input_ms)<450&&f.mode!=fc::Mode::FAILSAFE_STOP&&f.mode!=fc::Mode::FAULT_LATCHED;logs.add("FC_RX_INPUT ms=%lu valid=%u axes=%d,%d,%d,%d buttons=%04X last_seq=%lu\n",(unsigned long)now,unsigned(valid),valid?last_input.axes[0]:0,valid?last_input.axes[1]:0,valid?last_input.axes[2]:0,valid?last_input.axes[3]:0,valid?unsigned(last_input.buttons):0,(unsigned long)f.last_seq);state_log("FC_RX_STATE",endpoint.snapshot(),true,f.generation,now);
+        auto f=endpoint.state();bool valid=last_input_valid&&f.last_seq==last_input.seq&&uint32_t(now-last_input_ms)<450&&f.mode!=fc::Mode::FAILSAFE_STOP&&f.mode!=fc::Mode::FAULT_LATCHED;logs.add("FC_RX_INPUT ms=%lu valid=%u axes=%d,%d,%d,%d buttons=%04X last_seq=%lu\n",(unsigned long)now,unsigned(valid),valid?last_input.axes[0]:0,valid?last_input.axes[1]:0,valid?last_input.axes[2]:0,valid?last_input.axes[3]:0,valid?unsigned(last_input.buttons):0,(unsigned long)f.last_seq);state_log("FC_RX_STATE",endpoint.snapshot(),true,f.generation,now);local_snapshot("heartbeat");
 #endif
     }
-    if(trace.overflow||logs.fault)fault("trace_or_log_overflow");trace.pump();logs.pump();
+    if(endpoint.diagnostics().drop||endpoint.diagnostics().saturated||emission.overflow)fault("obs_overflow");
+    if(trace.overflow||logs.fault)fault("trace_or_log_overflow");trace.pump();obs_pump();logs.pump();
 #if defined(FCL_RX)
     rx_tick();
 #endif
