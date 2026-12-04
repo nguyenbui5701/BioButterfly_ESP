@@ -1,7 +1,8 @@
 """Phase-local semantic layer. No device operations. A valid fake archive is never physical I3 PASS."""
 from pathlib import Path
 import sys
-from obs_runtime import STAGES, RESETS, need, prefix, passive_outcome, elapsed, MASK
+from obs_runtime import STAGES, RESETS, need, prefix, elapsed, MASK
+from obs_witness import verify_witness
 
 FORMAL=('normal','stop_timeout','mock_fault','tx_rebind','rx_rebind')
 
@@ -64,12 +65,8 @@ def formal(lines,phase):
 def challenge(lines,phase,resets):
     role=RESETS[phase];peer='RX' if role=='TX' else 'TX';matches=[r for r in resets if r['stage']==phase];need(len(matches)==1,'reset phase');r=matches[0]
     boot=one(lines,'FC_OBS_BOOT',role);need(boot['boot']!=r['old_boot'] and boot['journal_index']>r['index'],'actual new boot')
-    post=[x for x in rows(lines,'FC_STATUS',role) if x['boot']==boot['boot'] and x['journal_index']>boot['journal_index']];need(post,'new-boot status')
-    diag=clean_status(post[-1]);kind=6 if role=='TX' else 5
-    need(post[-1]['data']['phase']==0 and diag['kind_values'][(kind-1)*13]==0 and not diag['auth']['pending'],'old receiver acceptance/closed evidence')
-    em=[{**x['data'],'role':peer,'boot':x['boot'],'index':x['journal_index']} for x in rows(lines,'FC_OBS_EMIT',peer) if x['boot']==r['peer_boot'] and x['data']['session']==r['session']]
-    before=[x for x in em if x['index']<r['index'] and x['generation']==r['generation']];pairs={x['pair'] for x in before};need(len(pairs)<=1,'ambiguous prior pair')
-    rej=[{**x['data'],'role':role,'boot':x['boot']} for x in rows(lines,'FC_OBS_REJECT',role) if x['boot']==boot['boot'] and x['journal_index']>boot['journal_index']]
+    outcome=verify_witness(lines,r,boot,role)
+    em=[x['data'] for x in rows(lines,'FC_OBS_EMIT',peer) if x['boot']==r['peer_boot']]
     if role=='TX':
         need(any(x['journal_index']>r['index'] for x in rows(lines,'FC_STALE','RX')) and any(x['journal_index']>r['index'] and x['data']['mode']==4 and local_safe(x['data']) for x in rows(lines,'FC_OBS_LOCAL','RX')),'RX stale actual safe evidence')
     else:
@@ -79,9 +76,7 @@ def challenge(lines,phase,resets):
         for x in em:
             if ((x['sent_ms']-ms)&MASK)<0x80000000:
                 need(int.from_bytes(bytes.fromhex(x['prefix'])[72:74],'little')&8,'ordinary CONTROL after UNKNOWN')
-    # New boot has zero accepted frames of the challenged kind, per reconciled counter.
-    outcome=passive_outcome(rej,em,[],next(iter(pairs)),role,boot['boot']) if pairs else {'status':'INCONCLUSIVE','qualifying':0}
-    return dict(status=outcome['status'],qualifying=outcome['qualifying'],session=r['session'],pair=next(iter(pairs)) if pairs else None)
+    return dict(**outcome,session=r['session'])
 
 def verify_through(archive,last):
     need(last in STAGES,'phase identity');out={};pairs=set();sessions=set()
