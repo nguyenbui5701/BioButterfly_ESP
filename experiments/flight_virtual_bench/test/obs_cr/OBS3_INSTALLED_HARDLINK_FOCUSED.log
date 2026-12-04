@@ -1,0 +1,11 @@
+COMMAND=python -B -m unittest -v test_obs_admission_residual.OfflineTests.test_observed_tool_package_pins test_obs_admission_residual.OfflineTests.test_installed_roots_missing_mutated test_obs_admission_residual.OfflineTests.test_strict_policy_pin_and_installed_symlink test_obs_admission_residual.SourceTests.test_hardlink_source_alias
+test_observed_tool_package_pins (test_obs_admission_residual.OfflineTests.test_observed_tool_package_pins) ... ok
+test_installed_roots_missing_mutated (test_obs_admission_residual.OfflineTests.test_installed_roots_missing_mutated) ... ok
+test_strict_policy_pin_and_installed_symlink (test_obs_admission_residual.OfflineTests.test_strict_policy_pin_and_installed_symlink) ... ok
+test_hardlink_source_alias (test_obs_admission_residual.SourceTests.test_hardlink_source_alias) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.126s
+
+OK
+EXEC_EXIT=0

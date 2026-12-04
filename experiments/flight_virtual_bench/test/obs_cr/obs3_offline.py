@@ -28,17 +28,21 @@ def reject_overrides(core=None):
         need(u not in OVERRIDES and not u.startswith(('PLATFORMIO_','PIO_','SCONS_','GIT_')),'unsupported tool override '+u)
 
 
-def alias_free(p):
+def alias_free(p, *, allow_installed_hardlinks=False):
     p=Path(p).absolute();need(p==p.resolve(),'path alias')
     for q in (p,*p.parents):
         if not q.exists() and not q.is_symlink():continue
         st=q.lstat();need(not q.is_symlink() and not (getattr(st,'st_file_attributes',0)&getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0x400)),'path alias')
-    if p.is_file():need(p.stat().st_nlink==1,'hardlink path alias')
+    if p.is_file() and not allow_installed_hardlinks:need(p.stat().st_nlink==1,'hardlink path alias')
     return p
 
 
-def file_pin(p):
-    p=alias_free(p);need(p.is_file(),'pinned tool missing');h=hashlib.sha256()
+# Installed binaries can be valid hardlinks (e.g. Git for Windows). They
+# remain byte-pinned at every integrity boundary. Source, evidence and policy
+# files retain the default strict single-link requirement; no symlink/reparse
+# exception is granted anywhere.
+def file_pin(p, *, allow_installed_hardlinks=False):
+    p=alias_free(p,allow_installed_hardlinks=allow_installed_hardlinks);need(p.is_file(),'pinned tool missing');h=hashlib.sha256()
     with p.open('rb') as f:
         for b in iter(lambda:f.read(65536),b''):h.update(b)
     return dict(path=str(p),sha256=h.hexdigest())
@@ -50,14 +54,14 @@ def observe_tools(core,run):
     out=run([py,'-I','-B','-c','import importlib.util,importlib.metadata,json; s=importlib.util.find_spec("platformio"); print(json.dumps([s.origin,importlib.metadata.version("platformio")]))'])
     import json
     module,version=json.loads(out);need(isinstance(version,str) and bool(version),'PlatformIO distribution identity')
-    pin=file_pin(module);need(Path(module).name=='__init__.py' and Path(module).parent.name=='platformio','PlatformIO module identity')
+    pin=file_pin(module,allow_installed_hardlinks=True);need(Path(module).name=='__init__.py' and Path(module).parent.name=='platformio','PlatformIO module identity')
     # Hash the installed PlatformIO package, not only its version string.
     root=Path(module).parent;h=hashlib.sha256();n=0
     for f in sorted(root.rglob('*')):
         if '__pycache__' in f.parts or (f.suffix=='.pyc' and f.with_suffix('.py').is_file()):continue
-        alias_free(f)
+        alias_free(f,allow_installed_hardlinks=True)
         if f.is_file():
-            v=file_pin(f);h.update(f.relative_to(root).as_posix().encode()+b'\0'+bytes.fromhex(v['sha256']));n+=1
+            v=file_pin(f,allow_installed_hardlinks=True);h.update(f.relative_to(root).as_posix().encode()+b'\0'+bytes.fromhex(v['sha256']));n+=1
     need(n>0,'PlatformIO package empty')
     dirs=[py.parent,g.parent]
     if os.name=='nt':
@@ -65,7 +69,7 @@ def observe_tools(core,run):
     else:dirs.extend((Path('/usr/bin'),Path('/bin').resolve()))
     dirs.extend(Path(core)/'packages'/x/'bin' for x in ('toolchain-xtensa-esp32','toolchain-riscv32-esp'))
     path=list(dict.fromkeys(str(alias_free(x.resolve())) for x in dirs));need(all(Path(x).is_dir() for x in path),'pinned tool PATH directory')
-    return dict(python=file_pin(py),git=file_pin(g),platformio=dict(**pin,version=version,package_files=n,package_sha256=h.hexdigest()),path=path)
+    return dict(python=file_pin(py,allow_installed_hardlinks=True),git=file_pin(g,allow_installed_hardlinks=True),platformio=dict(**pin,version=version,package_files=n,package_sha256=h.hexdigest()),path=path)
 
 
 # Reviewed PlatformIO Core sources, tags v6.1.18/v6.1.19. The
@@ -95,7 +99,7 @@ def compatible_core(tools):
     p=tools['platformio'];need(p['version'] in ('6.1.18','6.1.19'),'unsupported installed PlatformIO resolver version (no update allowed)')
     root=Path(p['path']).parent
     for name,ids in CORE_PINS.items():
-        f=alias_free(root/name);need(f.is_file() and blob(f.read_bytes().replace(b'\r\n',b'\n')) in ids,'unsupported installed PlatformIO resolver source '+name)
+        f=alias_free(root/name,allow_installed_hardlinks=True);need(f.is_file() and blob(f.read_bytes().replace(b'\r\n',b'\n')) in ids,'unsupported installed PlatformIO resolver source '+name)
 
 
 def installed_roots(core):
@@ -129,7 +133,7 @@ def installed_fingerprints(core):
             if '__pycache__' in dirs:dirs.remove('__pycache__')
             for name in files:
                 f=Path(folder)/name;st=f.lstat()
-                need(stat.S_ISREG(st.st_mode) and not getattr(st,'st_file_attributes',0)&0x400 and st.st_nlink==1,'installed dependency alias/type')
+                need(stat.S_ISREG(st.st_mode) and not getattr(st,'st_file_attributes',0)&0x400,'installed dependency alias/type')
                 # Python cache bytecode is not a source input; the guarded
                 # Python processes use a separate pycache prefix and -B.
                 if f.suffix=='.pyc' and f.with_suffix('.py').is_file():continue

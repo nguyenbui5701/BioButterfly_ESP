@@ -69,8 +69,9 @@ class OfflineTests(unittest.TestCase):
         p=self.core/'platforms/espressif32';p.mkdir(parents=True);(p/'platform.json').write_text('{"packages":{}}')
         for n in offline.REQUIRED:
             q=self.core/'packages'/n;q.mkdir(parents=True);(q/'package.json').write_text('{}');(q/'input').write_bytes(b'input')
+        q=self.core/'packages'/offline.REQUIRED[0];alias=self.root/'linked-input';os.link(q/'input',alias)
         a=offline.installed_fingerprints(self.core);self.assertEqual(len(a),6)
-        q=self.core/'packages'/offline.REQUIRED[0];(q/'input').write_bytes(b'changed');self.assertNotEqual(a,offline.installed_fingerprints(self.core))
+        alias.write_bytes(b'changed');self.assertNotEqual(a,offline.installed_fingerprints(self.core))
         (q/'package.json').unlink()
         with self.assertRaisesRegex(ValueError,'dependency missing'):offline.installed_fingerprints(self.core)
     def test_installed_resolver_denies_acquisition(self):
@@ -95,6 +96,14 @@ class OfflineTests(unittest.TestCase):
         py=self.root/'bin/python.exe';git=self.root/'bin/git.exe';py.parent.mkdir();py.write_bytes(b'python');git.write_bytes(b'git');pkg=self.root/'site/platformio';pkg.mkdir(parents=True);module=pkg/'__init__.py';module.write_bytes(b'pio');(pkg/'runner.py').write_bytes(b'runner')
         for n in ('toolchain-xtensa-esp32','toolchain-riscv32-esp'):(self.core/'packages'/n/'bin').mkdir(parents=True)
         def run(args):self.assertEqual(args[1:4],['-I','-B','-c']);return json.dumps([str(module),'fixture-version'])
+        alias=self.root/'git-linked.exe';os.link(git,alias);module_alias=self.root/'pio-linked.py';os.link(module,module_alias)
         with patch.object(offline.sys,'executable',str(py)),patch.object(offline.shutil,'which',return_value=str(git)):
-            a=offline.observe_tools(self.core,run);self.assertEqual(a['platformio']['package_files'],2);(pkg/'runner.py').write_bytes(b'mutation');b=offline.observe_tools(self.core,run);self.assertNotEqual(a['platformio']['package_sha256'],b['platformio']['package_sha256'])
+            a=offline.observe_tools(self.core,run);self.assertEqual(a['platformio']['package_files'],2);self.assertEqual(a['git']['sha256'],sha(git))
+            alias.write_bytes(b'git changed');module_alias.write_bytes(b'pio changed');b=offline.observe_tools(self.core,run);self.assertNotEqual(a['git']['sha256'],b['git']['sha256']);self.assertNotEqual(a['platformio']['package_sha256'],b['platformio']['package_sha256'])
+    def test_strict_policy_pin_and_installed_symlink(self):
+        alias=self.root/'policy-linked';os.link(self.policy,alias)
+        with self.assertRaisesRegex(ValueError,'hardlink path alias'):offline.file_pin(self.policy)
+        self.assertEqual(offline.file_pin(self.policy,allow_installed_hardlinks=True)['sha256'],sha(self.policy))
+        target=self.root/'target';target.write_bytes(b'fixture');link=self.root/'symlink';link.symlink_to(target)
+        with self.assertRaisesRegex(ValueError,'path alias'):offline.file_pin(link,allow_installed_hardlinks=True)
 if __name__=='__main__':unittest.main(verbosity=2)
