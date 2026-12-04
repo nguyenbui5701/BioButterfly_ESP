@@ -1,0 +1,13 @@
+test_cursor (__main__.Tests.test_cursor) ... ok
+test_diagnostics (__main__.Tests.test_diagnostics) ... ok
+test_freshness (__main__.Tests.test_freshness) ... ok
+test_raw (__main__.Tests.test_raw) ... ok
+test_reboot (__main__.Tests.test_reboot) ... ok
+test_replay (__main__.Tests.test_replay) ... ok
+test_unknown (__main__.Tests.test_unknown) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.001s
+
+OK
+{"status": "HELD", "hardware_adapter": "NOT_RELEASED", "phases": ["admit", "calibrate", "normal", "stop_timeout", "mock_fault", "tx_live_reset", "tx_rebind", "rx_live_reset", "rx_rebind", "final"], "full_I3_acceptance": false}
