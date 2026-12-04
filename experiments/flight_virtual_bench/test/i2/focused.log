@@ -1,0 +1,20 @@
+test_bad_raw (__main__.Tests.test_bad_raw) ... ok
+test_bad_role (__main__.Tests.test_bad_role) ... ok
+test_duplicate (__main__.Tests.test_duplicate) ... ok
+test_extra (__main__.Tests.test_extra) ... ok
+test_gesture (__main__.Tests.test_gesture) ... ok
+test_hold (__main__.Tests.test_hold) ... ok
+test_image_checksum_and_digest (__main__.Tests.test_image_checksum_and_digest) ... ok
+test_missing_slot (__main__.Tests.test_missing_slot) ... ok
+test_no_exact_live_sequence (__main__.Tests.test_no_exact_live_sequence) ... ok
+test_normal (__main__.Tests.test_normal) ... ok
+test_operator_order (__main__.Tests.test_operator_order) ... ok
+test_partition (__main__.Tests.test_partition) ... ok
+test_payload (__main__.Tests.test_payload) ... ok
+test_status_fault (__main__.Tests.test_status_fault) ... ok
+test_wrap (__main__.Tests.test_wrap) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.056s
+
+OK
