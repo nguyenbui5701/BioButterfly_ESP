@@ -12,6 +12,7 @@ ACK = {'info':'ROLE=', 'status':'FC_STATUS', 'cal center':'CAL_CENTER', 'cal fin
 COMMON = {'info','status','capture','end','dump','obs witness','obs witness end'}
 COMMANDS = {'TX':COMMON|{'cal center','cal finish','begin','pause','resume'}, 'RX':COMMON|{'bench start','mock fault','mock restore','mock clear'}}
 SCHEMAS = {
+ 'FC_OBS_LOG':'boot high lost zero partial deferred',
  'FC_OBS_BOOT':'role boot ms', 'FC_OBS_LOCAL':'boot id event ms phase session generation last_seq age mode reason enable flags requested effective',
  'FC_OBS_AUTH':'boot phase examined auth open_failed unexamined drop pending saturated', 'FC_OBS_KIND':'boot kind values',
  'FC_OBS_TICK':'boot calls max_us over reversal terminal kinds', 'FC_OBS_REJECT':'boot id arrival decision_ms phase kind reason prefix',
@@ -102,6 +103,8 @@ def parse(line,role):
     if 'boot' in d:boot_id(d['boot'])
     if tag=='FC_OBS_LOCAL':need(role=='RX','local state role');d=state(d,True)
     elif tag in ('FC_TX_STATE','FC_RX_STATE'):need(tag=='FC_'+role+'_STATE','wire state role');d=state(d)
+    elif tag=='FC_OBS_LOG':
+        d.update({k:uint(d[k],(1<<64)-1) for k in ('high','lost','zero','partial','deferred')});need(d['high']<=16 and not d['lost'],'logger loss')
     elif tag=='FC_OBS_TICK':
         need(role=='RX','tick role');d.update({k:uint(d[k],(1<<64)-1) for k in ('calls','max_us','over','reversal','terminal')});d['kinds']=tuple(uint(v,(1<<64)-1,16) for v in d['kinds'].split(','));need(len(d['kinds'])==7 and sum(d['kinds'])==d['calls'],'actual call accounting')
         need(d['max_us']<=10000 and not d['over'] and not d['reversal'] and not d['terminal'],'service deadline')
@@ -152,7 +155,8 @@ class Monitor:
             if prev.get('known') and prev.get('session')==row['session']:need(row['generation']>=prev['generation'] and row['last_seq']>=prev['last_seq'],'state rollback')
         if tag=='FC_OBS_LOCAL':
             prior=self.high.get(key);need(prior is None or row['id']>prior,'local event order');self.high[key]=row['id']
-        self.clocks[key]=(row['ms'],host_ns);self.rows[key]=(dict(row),host_ns)
+        anchor=old[1] if old and row['ms']==old[0] else host_ns
+        self.clocks[key]=(row['ms'],anchor);self.rows[key]=(dict(row),anchor)
     def view(self,role,tag,host_ns):
         if (role,tag) not in self.rows:return None
         row,t=self.rows[role,tag];dt=(host_ns-t)//1_000_000
@@ -208,7 +212,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
         need(type(e) is dict and type(e.get('index')) is int and e['index']==i and type(e.get('host_ns')) is int and e['host_ns']>=last>=-1,'journal order')
         last=e['host_ns'];r=e.get('role');kind=e.get('kind')
         if kind=='phase':
-            need(r=='HOST' and set(e)=={'index','host_ns','role','kind','phase'} and si+1<len(STAGES) and e['phase']==STAGES[si+1] and not outstanding and not reset_pending,'phase order/pending');si+=1;continue
+            need(r=='HOST' and set(e)=={'index','host_ns','role','kind','phase'} and si+1<len(STAGES) and e['phase']==STAGES[si+1] and not outstanding and not reset_pending,'phase order/pending');si+=1;safe.clear();local_end.clear();continue
         need(r in ROLES and si>=0,'role/phase')
         if kind in ('open','close','reset'):
             need(set(e)=={'index','host_ns','role','kind'},'lifecycle fields')
@@ -255,14 +259,16 @@ def index_archive_v2(streams,journal,builds,complete=False):
             item=append(r,'in',off,start[k],last,i,line,tag,d);monitor.feed(r,tag,d,last)
             if tag in ('FC_OBS_REJECT','FC_OBS_EMIT'):
                 q=r,tag;need(d['id']>last_ids.get(q,0),'duplicate/reverse witness');last_ids[q]=d['id']
-            if tag in ('FC_OBS_AUTH','FC_OBS_KIND','FC_OBS_TICK','FC_OBS_EMIT_STATUS'):
+            if tag=='FC_BEGIN' or (tag=='FC_OBS_LOCAL' and (d['phase']!=0 or d['session'])) or (tag=='FC_TX_STATE' and d['known']) or (tag=='FC_STATUS' and d['phase']!=0):
+                safe.pop(r,None);local_end.pop(r,None)
+            if tag in ('FC_OBS_AUTH','FC_OBS_KIND','FC_OBS_TICK','FC_OBS_EMIT_STATUS','FC_OBS_LOG'):
                 need(outstanding.get(r)=='status','unmatched diagnostic status');parts=status_parts[r];key=(tag,d.get('kind',0));need(key not in parts,'duplicate status part');parts[key]=d
             if tag=='FC_STATUS':
                 need(outstanding.get(r)=='status','unmatched status');parts=status_parts.pop(r)
-                req={('FC_OBS_AUTH',0),('FC_OBS_EMIT_STATUS',0)}|{('FC_OBS_KIND',j) for j in range(1,7)}|({('FC_OBS_TICK',0)} if r=='RX' else set());need(set(parts)==req,'incomplete diagnostic status')
+                req={('FC_OBS_AUTH',0),('FC_OBS_EMIT_STATUS',0)}|{('FC_OBS_KIND',j) for j in range(1,7)}|({('FC_OBS_TICK',0)} if r=='RX' else set());need(set(parts) in (req,req|{('FC_OBS_LOG',0)}),'incomplete diagnostic status')
                 a=parts['FC_OBS_AUTH',0];vals=tuple(v for j in range(1,7) for v in parts['FC_OBS_KIND',j]['values']);need(sum(vals)==a['auth'] and a['phase']==d['phase'],'terminal outcome conservation')
                 epart=parts['FC_OBS_EMIT_STATUS',0];tpart=parts.get(('FC_OBS_TICK',0));counters=(a['examined'],a['auth'],a['open_failed'],a['unexamined'],*vals,epart['total'],*((tpart['calls'],tpart['max_us'],*tpart['kinds']) if tpart else ()))
-                old=status_high.get((r,'counters'));need(old is None or all(x<=y for x,y in zip(old,counters)),'boot counter reversal');status_high[r,'counters']=counters;item['diagnostics']=dict(auth=a,kind_values=vals,emit=epart,tick=tpart)
+                old=status_high.get((r,'counters'));need(old is None or all(x<=y for x,y in zip(old,counters)),'boot counter reversal');status_high[r,'counters']=counters;item['diagnostics']=dict(auth=a,kind_values=vals,emit=epart,tick=tpart,log=parts.get(('FC_OBS_LOG',0)))
                 if safe.get(r,(False,False,False))[0] and d['phase']==0 and not d['pending'] and not epart['pending'] and not a['pending'] and not epart['stored']:safe[r]=(True,True,safe[r][2])
             if tag=='FC_OBS_LOCAL' and d['event']=='end':
                 need(outstanding.get(r)=='end','unsolicited local end');local_end[r]=item['journal_index']
@@ -283,7 +289,11 @@ def index_archive_v2(streams,journal,builds,complete=False):
     need(all(pos[k]==len(streams[k]) for k in keys),'uncovered bytes')
     if complete:
         need(si==len(STAGES)-1 and len(resets)==2 and not outstanding and not reset_pending and not trace and not any(opened.values()) and not any(buf.values()),'incomplete lifecycle')
-    return dict(status='HOLD',hardware_acceptance=False,lines=lines,resets=resets,losses=losses,outstanding=outstanding,stage=stage(),monitor=monitor)
+    result=dict(status='HOLD',hardware_acceptance=False,lines=lines,resets=resets,losses=losses,outstanding=outstanding,stage=stage(),monitor=monitor)
+    if complete:
+        from obs_semantic import verify_all
+        result['semantic']=verify_all(result)
+    return result
 
 
 class FakeTransport:
@@ -297,14 +307,20 @@ class FakeRunner:
     """Continuous journal across phases. Every command is acknowledged from raw bytes.
     Production physical transport is intentionally not released by this source GO.
     """
-    def __init__(self,transport,builds):
-        need(type(transport) is FakeTransport,'fake transport only');self.transport=transport;self.builds=builds;self.streams={(r,d):b'' for r in ROLES for d in ('in','out')};self.events=[];self.stopped=False
+    def __init__(self,transport,builds,strict=False):
+        need(type(transport) is FakeTransport,'fake transport only');self.transport=transport;self.builds=builds;self.streams={(r,d):b'' for r in ROLES for d in ('in','out')};self.events=[];self.stopped=False;self.strict=strict
     def _event(self,role,kind,host_ns,**kw):
         need(not self.stopped,'terminal runner');self.events.append(dict(index=len(self.events),host_ns=host_ns,role=role,kind=kind,**kw))
     def _check(self,complete=False):
         try:return index_archive_v2(self.streams,self.events,self.builds,complete)
         except (ValueError,KeyError,TypeError):self.stopped=True;raise
-    def phase(self,name,host_ns):self._event('HOST','phase',host_ns,phase=name);self._check()
+    def phase(self,name,host_ns):
+        try:
+            if self.strict and self.events:
+                from obs_semantic import verify_through
+                previous=self._check();verify_through(previous,previous['stage'])
+            self._event('HOST','phase',host_ns,phase=name);self._check()
+        except (ValueError,KeyError,TypeError):self.stopped=True;raise
     def lifecycle(self,role,kind,host_ns):self._event(role,kind,host_ns);self._check()
     def bytes(self,role,direction,raw,host_ns):
         k=role,direction;self._event(role,'bytes',host_ns,direction=direction,offset=len(self.streams[k]),n=len(raw),sha256=sha(raw));self.streams[k]+=raw;return self._check()
@@ -316,6 +332,14 @@ class FakeRunner:
             result=self._check();need(role not in result['outstanding'],'missing command ack');return result
         except (ValueError,KeyError,TypeError):self.stopped=True;raise
     def finish(self):return self._check(True)
+    def save_private_archive(self,folder):
+        import json
+        from pathlib import Path
+        root=Path(folder);root.mkdir(parents=True,exist_ok=False)
+        manifest={}
+        for (r,d),raw in self.streams.items():
+            name=r+'_'+d+'.raw';(root/name).write_bytes(raw);manifest[name]={'bytes':len(raw),'sha256':sha(raw)}
+        (root/'journal.json').write_text(json.dumps({'streams':manifest,'events':self.events,'builds':self.builds,'stopped':self.stopped},indent=2),encoding='utf-8')
 
 if __name__=='__main__':
     print('OBS1 HELD: offline parser/fake transport only; no physical launcher or build authorization')

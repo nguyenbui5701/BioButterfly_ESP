@@ -23,22 +23,28 @@ bool Rx::handshake_send_allowed(uint32_t now,Kind k) const{
 Stamp Rx::stamp() const{Stamp s;s.epoch=phase_==Phase::ready?epoch_:0;s.generation=kernel_.state().generation;return s;}
 bool Rx::current(const Packet& p) const{return p.tx==tn_&&p.rx==rn_&&session_of(p)==sid_;}
 bool Rx::service(uint32_t now,ServiceKind kind){
+    service_before_=kernel_.state();
     if(service_.enter(kind))return true;
-    // Direct fault tick replaces the requested call; never call service recursively.
-    health_.transport_fault=true;kernel_.tick(now,health_);return false;
+    // One actual safe tick replaces the attempted operation, with no recursion.
+    health_.transport_fault=true;kernel_.tick(now,health_);serviced(now);return false;
+}
+void Rx::serviced(uint32_t now){
+    service_safe_ms_=ms_clock_?ms_clock_(observer_ctx_):now;
+    const auto after=kernel_.state();
+    if(observer_&&(service_before_.mode!=after.mode||service_before_.reason!=after.reason||service_before_.generation!=after.generation||service_before_.session!=after.session))observer_(observer_ctx_,service_before_,after,now,service_safe_ms_);
 }
 bool Rx::begin(uint32_t now,bool bench_only){
     if(service_.terminal)return false;
     if(!bench_only||!key_valid(key_)||phase_!=Phase::closed||kernel_.state().session||kernel_.state().mode==fc::Mode::FAULT_LATCHED||used_==history_max)return false;
     bench_=true;health_=fc::Health{};health_.power_valid=health_.power_healthy=health_.actuator_config=true;phase_=Phase::hello;phase_since_=now;return true;
 }
-void Rx::end(uint32_t now){if(!service(now,ServiceKind::invalidate))return;kernel_.invalidate(now,health_);phase_=Phase::closed;tn_={};rn_={};sid_=state_seq_=0;first_=false;bench_=false;health_=fc::Health{};}
-void Rx::fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.external_fault=true;kernel_.tick(now,health_);}
-void Rx::transport_fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.transport_fault=true;kernel_.tick(now,health_);}
-void Rx::restore_mock(uint32_t now){if(!service(now,ServiceKind::restore))return;health_.external_fault=false;kernel_.tick(now,health_);}
-bool Rx::clear(uint32_t now){if(!service(now,ServiceKind::clear))return false;return kernel_.clear_fault(now,health_);}
+bool Rx::end(uint32_t now){if(!service(now,ServiceKind::invalidate))return false;kernel_.invalidate(now,health_);phase_=Phase::closed;tn_={};rn_={};sid_=state_seq_=0;first_=false;bench_=false;health_=fc::Health{};serviced(now);const auto f=kernel_.state();return f.session==0&&!f.virtual_enable&&!f.effective_throttle&&!f.effective_steer;}
+bool Rx::fault(uint32_t now){if(!service(now,ServiceKind::fault))return false;health_.external_fault=true;kernel_.tick(now,health_);serviced(now);return kernel_.state().mode==fc::Mode::FAULT_LATCHED;}
+void Rx::transport_fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.transport_fault=true;kernel_.tick(now,health_);serviced(now);}
+bool Rx::restore_mock(uint32_t now){if(!service(now,ServiceKind::restore))return false;health_.external_fault=false;kernel_.tick(now,health_);serviced(now);return true;}
+bool Rx::clear(uint32_t now){if(!service(now,ServiceKind::clear))return false;const bool ok=kernel_.clear_fault(now,health_);serviced(now);return ok;}
 void Rx::expire(uint32_t now){if((phase_==Phase::hello&&elapsed(now,phase_since_,admission_ms))||(phase_==Phase::confirm&&elapsed(now,phase_since_,handshake_ms))||(phase_==Phase::ready&&!first_&&elapsed(now,phase_since_,handshake_ms)))end(now);}
-void Rx::clock(uint32_t now){if(tick_set_){uint32_t d=now-last_tick_;max_tick_=std::max(max_tick_,d);if(d>tick_ms)health_.transport_fault=true;}tick_set_=true;last_tick_=now;if(!service(now,ServiceKind::tick))return;kernel_.tick(now,health_);}
+void Rx::clock(uint32_t now){if(tick_set_){uint32_t d=now-last_tick_;max_tick_=std::max(max_tick_,d);if(d>tick_ms)health_.transport_fault=true;}tick_set_=true;last_tick_=now;if(!service(now,ServiceKind::tick))return;kernel_.tick(now,health_);serviced(now);}
 bool Rx::reply(Kind k,Response& response){auto p=make(k,tn_,rn_,sid_,k==Kind::READY?kernel_.state().generation:0);response.present=seal(p,Role::RX,rx_,tx_,key_,response.wire);return response.present;}
 bool Rx::challenge(const Packet& p,uint32_t now,Response& response){
     if(used_==history_max||seen(tx_history_,used_,p.tx))return false;
@@ -50,14 +56,14 @@ bool Rx::confirm(const Packet& p,uint32_t now,Response& response){
     if(!current(p))return false;
     if(epoch_==UINT64_MAX){end(now);return false;}
     if(!service(now,ServiceKind::provision))return false;
-    if(!kernel_.provision(++epoch_,sid_,tx_,now,health_)){end(now);return false;}
-    phase_=Phase::ready;phase_since_=now;first_=false;state_seq_=0;if(!reply(Kind::READY,response)){end(now);return false;}return true;
+    if(!kernel_.provision(++epoch_,sid_,tx_,now,health_)){serviced(now);end(now);return false;}
+    phase_=Phase::ready;phase_since_=now;first_=false;state_seq_=0;serviced(now);if(!reply(Kind::READY,response)){end(now);return false;}return true;
 }
 void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow,BatchReport& result){
-    result.response=Response{};result.count=0;result.stop=false;result.stop_latency=0;result.stop_wire=Wire{};clock(now);
+    result.response=Response{};result.count=0;result.stop=false;result.stop_latency=0;result.stop_safe_ms=0;result.stop_wire=Wire{};clock(now);
     if(service_.terminal){auth_.add_unexamined(n);return;}
     expire(now);if(service_.terminal){auth_.add_unexamined(n);return;}
-    if(overflow||n>queue_max||(n&&!events)){auth_.add_unexamined(n);if(service(now,ServiceKind::batch))kernel_.batch(now,health_,nullptr,0,true);return;}
+    if(overflow||n>queue_max||(n&&!events)){auth_.add_unexamined(n);if(service(now,ServiceKind::batch)){kernel_.batch(now,health_,nullptr,0,true);serviced(now);}return;}
     auto record=[&](std::size_t j,const Packet& p,Decision d){auth_.authenticated(uint8_t(p.kind),d,events[j].wire.data(),events[j].ms,now,uint8_t(phase_));};
     auto identity=[&](const Packet& p){return p.tx!=tn_||p.rx!=rn_?Decision::nonce:Decision::session;};
     if(!bench_||phase_==Phase::closed){
@@ -99,8 +105,8 @@ void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow
             if(latency>stop_ms)health_.transport_fault=true;
             bool ok=service(now,ServiceKind::batch);
             if(ok){
-                kernel_.batch(now,health_,&e,1);
-                result.stop=true;result.stop_wire=events[j].wire;result.stop_latency=latency;
+                kernel_.batch(now,health_,&e,1);serviced(now);
+                result.stop_safe_ms=service_safe_ms_;result.stop=true;result.stop_wire=events[j].wire;result.stop_latency=latency;
             }
             for(std::size_t k=0;k<j;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);
             record(j,p,ok?Decision::stop:Decision::suppressed);auth_.add_unexamined(n-j-1);return;
@@ -118,7 +124,7 @@ void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow
             for(std::size_t k=j;k<n;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);
             return;
         }
-        auto after=kernel_.batch(now,health_,&e,1);
+        auto after=kernel_.batch(now,health_,&e,1);serviced(now);
         bool accepted=after.last_seq==p.seq&&after.last_seq!=before.last_seq;
         if(accepted){auto& a=result.accepted[result.count++];a.seq=p.seq;a.ms=q.ms;a.generation=p.generation;a.wire=q.wire;gp::decode(p.body.data(),28,gp::Kind::input,tx_.data(),tx_.data(),sid_,{4,6},a.frame);first_=true;}
         record(j,p,accepted?Decision::accepted:Decision::kernel);

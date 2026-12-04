@@ -26,9 +26,12 @@ enum class Phase { closed,hello,confirm,ready };
 bool phase_window(uint32_t now,uint32_t arrival,uint32_t since,uint32_t limit);
 struct Response { bool present=false; Wire wire{}; };
 struct Accepted { uint32_t seq=0,ms=0; uint64_t generation=0; gp::Frame frame{}; Wire wire{}; };
-struct BatchReport { Response response{}; std::array<Accepted,queue_max> accepted{}; std::size_t count=0; bool stop=false; uint32_t stop_latency=0; Wire stop_wire{}; };
+struct BatchReport { Response response{}; std::array<Accepted,queue_max> accepted{}; std::size_t count=0; bool stop=false; uint32_t stop_latency=0,stop_safe_ms=0; Wire stop_wire{}; };
 class Rx {
-    Mac tx_,rx_; Key key_; Entropy entropy_; fc::Supervisor kernel_{}; fc::Health health_{}; ServiceClock service_{}; AuthDiagnostics auth_{}; bool service(uint32_t,ServiceKind);
+    Mac tx_,rx_; Key key_; Entropy entropy_; fc::Supervisor kernel_{}; fc::Health health_{}; ServiceClock service_{}; AuthDiagnostics auth_{}; bool service(uint32_t,ServiceKind); void serviced(uint32_t);
+    fc::FC_STATE_V1 service_before_{}; uint32_t service_safe_ms_=0;
+    using Observer=void (*)(void*,const fc::FC_STATE_V1&,const fc::FC_STATE_V1&,uint32_t,uint32_t);
+    Observer observer_=nullptr; ServiceClock::Clock ms_clock_=nullptr; void* observer_ctx_=nullptr;
     Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,state_seq_=0,last_tick_=0,max_tick_=0;
     uint64_t epoch_=0; bool tick_set_=false,first_=false,bench_=false;
     std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::array<uint32_t,history_max> sid_history_{}; std::size_t used_=0; std::array<Packet,queue_max> work_{}; std::array<bool,queue_max> admitted_{};
@@ -38,7 +41,8 @@ public:
     AuthDiagnostics& diagnostics(){return auth_;}
     bool start_service_clock(ServiceClock::Clock fn,void* ctx){return service_.start(fn,ctx);}
     const ServiceClock& service_clock() const{return service_;}
-    bool begin(uint32_t now,bool bench_only); void end(uint32_t now); void fault(uint32_t now); void transport_fault(uint32_t now); void restore_mock(uint32_t now); bool clear(uint32_t now);
+    bool set_service_observer(Observer fn,ServiceClock::Clock ms,void* ctx){if(observer_||!fn||!ms)return false;observer_=fn;ms_clock_=ms;observer_ctx_=ctx;return true;}
+    bool begin(uint32_t now,bool bench_only); bool end(uint32_t now); bool fault(uint32_t now); void transport_fault(uint32_t now); bool restore_mock(uint32_t now); bool clear(uint32_t now);
     void step_into(uint32_t now,const Queued*,std::size_t,bool queue_fault,BatchReport&);
     BatchReport step(uint32_t now,const Queued*,std::size_t,bool queue_fault=false);
     State snapshot() const;
