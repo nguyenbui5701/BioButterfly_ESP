@@ -1,9 +1,9 @@
 Import("env")
 import sys
 from pathlib import Path
-sys.path.insert(0,str(Path(env.subst('$PROJECT_DIR'))/'test'))
-from i1_r2_guard import admit_role
+sys.path.insert(0,str(Path(env.subst('$PROJECT_DIR'))/'test'/'obs_cr'))
+from obs3_production import hook
 role=env.subst('$PIOENV')
-if role not in ('fcl_tx','fcl_rx'): raise RuntimeError('I1 role not authorized')
-head=admit_role(role)
+if role not in ('fcl_tx','fcl_rx'): raise RuntimeError('OBS3 role not authorized')
+head=hook(role)
 env.Append(CPPDEFINES=[('FC_BUILD_SHA','\\"'+head+'\\"')])

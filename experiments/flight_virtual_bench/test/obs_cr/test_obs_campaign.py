@@ -21,8 +21,8 @@ def wire(kind,sid,gen,seq,axes=(0,0,0,0),bits=0):
     return w.hex()
 
 class Campaign:
-    def __init__(self,exposure=True):
-        self.exposure=exposure;self.t=0;self.host=0;self.actions=[];self.script=[];self.boot_n=0;self.boot={};self.origin={};self.counts={};self.emit={};self.sent={};self.skip={};self.pause={};self.trace={};self.slots={};self.gen=0;self.lid=0;self.sid=0
+    def __init__(self,exposure=True,leading=0):
+        self.exposure=exposure;self.leading=leading;self.t=0;self.host=0;self.actions=[];self.script=[];self.boot_n=0;self.boot={};self.origin={};self.capture_id={};self.capturing={};self.tx_gen=0;self.counts={};self.emit={};self.sent={};self.skip={};self.pause={};self.trace={};self.slots={};self.gen=0;self.lid=0;self.sid=0
     def h(self):self.host=max(self.host+1_000_000,self.t*1_000_000);return self.host
     def ms(self,r):return self.t-self.origin[r]+(123 if r=='TX' else 10123)
     def event(self,method,*args):self.actions.append((method,*args,self.h()))
@@ -30,7 +30,7 @@ class Campaign:
     def cmd(self,r,c,*lines):
         self.event('command',r,c);self.script.append((r,c,[(self.h(),r,('\n'.join(lines)+'\n').encode())]))
     def startup(self,r):
-        self.boot_n+=1;self.boot[r]=f'{self.boot_n:016x}';self.origin[r]=self.t;self.counts[r]=[0]*78;self.emit[r]=self.sent[r]=self.skip[r]=self.pause[r]=self.slots[r]=0;self.trace[r]=[]
+        self.capture_id[r]=0;self.capturing[r]=False;self.boot_n+=1;self.boot[r]=f'{self.boot_n:016x}';self.origin[r]=self.t;self.counts[r]=[0]*78;self.emit[r]=self.sent[r]=self.skip[r]=self.pause[r]=self.slots[r]=0;self.trace[r]=[]
         self.raw(r,banner(r,BUILDS[r]),f'FC_OBS_BOOT role={r} boot={self.boot[r]} ms={self.ms(r)}')
         if r=='RX':self.gen=self.lid=0;self.row('boot',0,0,0,0,MASK)
     def row(self,event,phase,mode,reason,last,age=0,req=(0,0)):
@@ -44,7 +44,7 @@ class Campaign:
     def transition(self,mode,reason,age=0,req=(0,0),remote=True):
         self.mode=mode;self.reason=reason;self.row('transition',3,mode,reason,self.last,age,req)
         t=self.ms('RX');self.raw('RX',f'FC_TRANSITION ms={t} safe_ms={t} session={self.sid:08X} gen={self.gen} mode={mode} reason={reason} last_seq={self.last} age={age}',self.state('RX',mode,reason,self.last,age,req))
-        if remote:self.raw('TX',self.state('TX',mode,reason,self.last,age,req))
+        if remote:self.tx_gen=self.gen;self.raw('TX',self.state('TX',mode,reason,self.last,age,req))
     def status(self,r,phase,active=0):
         b=self.boot[r];c=self.counts[r];total=sum(c);lines=[f'FC_OBS_LOG boot={b} high=12 lost=0 zero=0 partial=0 deferred=0',f'FC_OBS_INGRESS boot={b} received={total} enqueued={total} dropped=0 drained={total} pending=0 saturated=0']
         if r=='RX':
@@ -54,11 +54,20 @@ class Campaign:
         lines.append(f'FC_STATUS role={r} phase={phase} scheduled={self.slots[r]} skipped={self.skip[r]} sent={self.sent[r]} mac_ok={self.sent[r]} invalid=0 pause={self.pause[r]} max_loop=1 trace_overflow=0 fault=0 pending=0');self.cmd(r,'status',*lines)
     def calibrate(self):
         self.cmd('TX','cal center','CAL_CENTER ok=1 raw=2048,2048,2048,2048');self.t+=1000;self.cmd('TX','cal finish',*[f'CAL axis={i} low=500 center=2048 high=3500 complete=1' for i in range(4)],'CAL_RESULT ok=1')
+    def anchor(self,r,edge):
+        c=self.counts[r];total=sum(c);k=(4 if r=='RX' else 5)*13
+        values=(total,total,c[k],c[k+1],self.slots[r],self.sent[r],self.skip[r],self.pause[r],0)
+        if edge=='start':self.capture_id[r]+=1;self.capturing[r]=True
+        else:self.capturing[r]=False
+        return f'FC_OBS_ANCHOR role={r} boot={self.boot[r]} id={self.capture_id[r]:x} edge={edge} ms={self.ms(r):x} session={self.sid:x} gen={(self.tx_gen if r=='TX' else self.gen):x} counts='+','.join(f'{v:x}' for v in values)
     def begin(self):
         self.t+=100;self.sid+=1;self.slots=dict.fromkeys(ROLES,0);self.trace={r:[] for r in ROLES};self.last=0;self.seq=0;self.mode=1;self.reason=1
-        self.cmd('RX','bench start','FC_BEGIN role=RX BENCH_ONLY=1');self.gen+=1;self.row('pre_ready',1,1,2,0,MASK);self.cmd('TX','begin','FC_BEGIN role=TX');self.t+=10;self.gen+=1;self.row('ready',3,1,1,0,MASK)
+        self.cmd('RX','bench start','FC_BEGIN role=RX BENCH_ONLY=1');self.gen+=1;self.row('pre_ready',1,1,2,0,MASK);self.cmd('TX','begin','FC_BEGIN role=TX');self.t+=10;self.gen+=1;self.tx_gen=self.gen;self.row('ready',3,1,1,0,MASK)
         for r in ROLES:self.status(r,3)
-        for r in ('RX','TX'):self.cmd(r,'capture',f'FC_CAPTURE role={r} ms={self.ms(r)}')
+        self.cmd('RX','capture',self.anchor('RX','start'),f'FC_CAPTURE role=RX ms={self.ms("RX")}')
+        for _ in range(self.leading if self.sid==1 else 0):self.frame()
+        self.trace['TX']=[]
+        self.cmd('TX','capture',self.anchor('TX','start'),f'FC_CAPTURE role=TX ms={self.ms("TX")}')
     def frame(self,bits=0,axes=(0,0,0,0),skip=False):
         self.t+=50;self.slots['TX']+=1;slot=self.slots['TX'];txms=self.ms('TX');rxms=self.ms('RX')
         if skip:
@@ -79,17 +88,17 @@ class Campaign:
     def recover(self):self.neutral();self.gen+=1;self.transition(1,14);self.arm();self.motion()
     def dump(self,r):
         rows=self.trace[r];self.cmd(r,'dump',f'FC_TRACE_BEGIN role={r} count={len(rows)} overflow=0',*[f'FC_TRACE role={r} slot={slot} count=1 ms={t} outcome={out} prefix={p}' for slot,t,out,p in rows],f'FC_TRACE_END role={r} count={len(rows)} overflow=0')
-    def end(self,r):
-        self.t+=1;t=self.ms(r)
+    def end(self,r,collect=True):
+        self.t+=1;t=self.ms(r);anchor=[self.anchor(r,'close')] if self.capturing[r] else []
         if r=='RX':
-            self.gen+=1;self.lid+=1;self.cmd(r,'end',self.local_line('end',0,1,2,0,MASK),f'FC_END role=RX ms={t}')
-        else:self.cmd(r,'end',f'FC_END role=TX ms={t}')
-        self.status(r,0);self.dump(r)
+            self.gen+=1;self.lid+=1;self.cmd(r,'end',*anchor,self.local_line('end',0,1,2,0,MASK),f'FC_END role=RX ms={t}')
+        else:self.cmd(r,'end',*anchor,f'FC_END role=TX ms={t}')
+        if collect:self.status(r,0);self.dump(r)
     def formal(self,phase):
         self.begin();self.arm();self.motion()
         if phase=='normal':
             self.release();self.motion(-20);self.release()
-            while self.slots['TX']<201:self.frame()
+            while self.slots['TX']<201+self.leading:self.frame()
         elif phase=='stop_timeout':
             self.frame(8);self.gen+=1;self.transition(4,6,age=50);t=self.ms('RX');self.raw('RX',f'FC_STOP rx_ms={t} safe_ms={t} latency=0');self.recover()
             t=self.ms('TX');self.cmd('TX','pause',f'FC_PAUSE ms={t}')
@@ -101,7 +110,8 @@ class Campaign:
         elif phase=='mock_fault':
             self.t+=1;t=self.ms('RX');self.cmd('RX','mock fault',f'FC_MOCK_FAULT ms={t}');self.gen+=1;self.transition(5,9,age=1)
             self.t+=1;self.cmd('RX','mock restore',f'FC_MOCK_RESTORED ms={self.ms("RX")}');self.frame();self.t+=1;self.cmd('RX','mock clear',f'FC_MOCK_CLEAR ok=1 ms={self.ms("RX")}');self.gen+=1;self.transition(1,13,age=1);self.arm();self.motion()
-        self.end('TX');self.end('RX')
+        self.end('TX',False);self.end('RX',False)
+        for r in ROLES:self.status(r,0);self.dump(r)
     def witness(self,r,p):
         self.emit[r]+=1;self.sent[r]+=1 if r=='RX' else 0;t=self.ms(r);self.raw(r,f'FC_OBS_EMIT boot={self.boot[r]} id={self.emit[r]} sent_ms={t} mac_ms={t} prefix={p}')
     def reset(self,r):
@@ -218,6 +228,23 @@ class Tests(unittest.TestCase):
         self.rejected('normal','RX',b'FC_OBS_INGRESS ',edit,'independent drained/auth conservation')
     def test_missing_ingress(self):
         self.rejected('normal','RX',b'FC_OBS_INGRESS ',lambda b:b''.join(x for x in b.splitlines(keepends=True) if not x.startswith(b'FC_OBS_INGRESS ')),'independent ingress evidence required')
+    def test_anchor_missing(self):
+        self.rejected('normal','RX',b'FC_OBS_ANCHOR ',lambda b:b''.join(x for x in b.splitlines(keepends=True) if not x.startswith(b'FC_OBS_ANCHOR ')),'missing/duplicate capture anchor|capture ID close')
+    def test_anchor_counter_mutation(self):
+        def edit(b):
+            lines=b.splitlines(keepends=True)
+            for i,line in enumerate(lines):
+                if line.startswith(b'FC_OBS_ANCHOR '):
+                    p=line.index(b'counts=')+7;v=line[p:].strip().split(b',');v[2]=format(int(v[2],16)+1,'x').encode();lines[i]=line[:p]+b','.join(v)+b'\n';break
+            return b''.join(lines)
+        self.rejected('normal','RX',b'edge=close',edit,'capture counter reversal|anchor accepted/STOP conservation')
+    def test_anchor_clock_mutation(self):
+        import re
+        self.rejected('normal','TX',b'FC_OBS_ANCHOR ',lambda b:re.sub(rb' ms=([a-f0-9]+) session=',lambda m:b' ms='+format(int(m[1],16)+1,'x').encode()+b' session=',b,count=1),'capture anchor clock')
+    def test_four_leading_boundary(self):
+        _,r=Campaign(leading=4).build().replay();v=r['semantic']['phase_results']['normal'];self.assertEqual(v['slots'],201);self.assertEqual(v['anchors']['TX']['pre_window']['scheduled'],4);self.assertEqual(v['exact_R'],201)
+    def test_five_leading_boundary_rejected(self):
+        with self.assertRaisesRegex(ValueError,'unclassified leading RX'):Campaign(leading=5).build().replay()
     def test_unconsumed_script(self):
         f=FakeRunner(FakeTransport([('TX','info',[])]),BUILDS,strict=True)
         with self.assertRaisesRegex(ValueError,'unconsumed fake script'):f.finish()

@@ -12,6 +12,7 @@ ACK = {'info':'ROLE=', 'status':'FC_STATUS', 'cal center':'CAL_CENTER', 'cal fin
 COMMON = {'info','status','capture','end','dump','obs witness','obs witness end'}
 COMMANDS = {'TX':COMMON|{'cal center','cal finish','begin','pause','resume'}, 'RX':COMMON|{'bench start','mock fault','mock restore','mock clear'}}
 SCHEMAS = {
+ 'FC_OBS_ANCHOR':'role boot id edge ms session gen counts',
  'FC_OBS_LOG':'boot high lost zero partial deferred',
  'FC_OBS_INGRESS':'boot received enqueued dropped drained pending saturated',
  'FC_OBS_BOOT':'role boot ms', 'FC_OBS_LOCAL':'boot id event ms phase session generation last_seq age mode reason enable flags requested effective',
@@ -104,6 +105,9 @@ def parse(line,role):
     if 'boot' in d:boot_id(d['boot'])
     if tag=='FC_OBS_LOCAL':need(role=='RX','local state role');d=state(d,True)
     elif tag in ('FC_TX_STATE','FC_RX_STATE'):need(tag=='FC_'+role+'_STATE','wire state role');d=state(d)
+    elif tag=='FC_OBS_ANCHOR':
+        d.update({k:uint(d[k],MASK if k in ('ms','session') else (1<<64)-1,16) for k in ('id','ms','session','gen')});need(d['id'] and d['session'] and d['gen'] and d['edge'] in ('start','close'),'capture anchor identity')
+        v=tuple(uint(x,(1<<64)-1,16) for x in d.pop('counts').split(','));need(len(v)==9,'capture anchor counters');d.update(zip(('received','drained','accepted','stop','scheduled','sent','skipped','pause','invalid'),v));need(d['received']==d['drained'],'capture pending ingress')
     elif tag=='FC_OBS_LOG':
         d.update({k:uint(d[k],(1<<64)-1) for k in ('high','lost','zero','partial','deferred')});need(d['high']<=16 and not d['lost'],'logger loss')
     elif tag=='FC_OBS_INGRESS':
@@ -273,6 +277,8 @@ def index_archive_v2(streams,journal,builds,complete=False):
                 append(r,'in',off,start[k],last,i,line,tag,d);continue
             need(r in boot and r not in reset_pending and d.get('boot',boot[r])==boot[r],'raw boot binding')
             item=append(r,'in',off,start[k],last,i,line,tag,d);monitor.lifecycle(r,tag);monitor.feed(r,tag,d,last)
+            if tag=='FC_OBS_ANCHOR':
+                need(outstanding.get(r)==('capture' if d['edge']=='start' else 'end'),'unmatched capture anchor')
             if tag in ('FC_OBS_REJECT','FC_OBS_EMIT'):
                 q=r,tag;need(d['id']>last_ids.get(q,0),'duplicate/reverse witness');last_ids[q]=d['id']
             if tag=='FC_BEGIN' or (tag=='FC_OBS_LOCAL' and (d['phase']!=0 or d['session'])) or (tag=='FC_TX_STATE' and d['known']) or (tag=='FC_STATUS' and d['phase']!=0):

@@ -22,6 +22,7 @@ public:
     template<class Clock> bool push(const uint8_t* b,std::size_t n,const Mac& source,Clock clock){Guard g(lock_);ingress_.arrival(count_<queue_max);if(count_==queue_max){overflow_=true;return false;}Queued e;e.length=b?n:0;e.source=source;e.ms=clock();e.stamp=published_;if(b&&n==96)for(unsigned j=0;j<96;++j)e.wire[j]=b[j];data_[count_++]=e;return true;}
     std::size_t drain(std::array<Queued,queue_max>& out,bool& fault){Guard g(lock_);auto n=count_;for(std::size_t j=0;j<n;++j)out[j]=data_[j];count_=0;ingress_.drain(n);fault=overflow_||ingress_.saturated;return n;}
     IngressLedger ingress(std::size_t& pending){Guard g(lock_);pending=count_;return ingress_;}
+    template<class Clock> bool empty_boundary(IngressLedger& ledger,uint32_t& ms,Clock clock){Guard g(lock_);if(count_)return false;ledger=ingress_;ms=clock();return true;}
 };
 enum class Phase { closed,hello,confirm,ready };
 // Local-only deadline check for a queued handshake response.
@@ -65,7 +66,7 @@ public:
     bool receive(uint32_t now,const uint8_t* b,std::size_t n,const Mac& p,Response& r){return receive(now,now,b,n,p,r);}
     bool handshake_send_allowed(uint32_t now,Kind kind) const;
     bool control(uint32_t now,const gp::Frame& actual,Wire&); bool monitor(uint32_t now,State&) const;
-    Phase phase() const{return phase_;} uint64_t generation() const{return generation_;} uint32_t last_sent() const{return seq_;}
+    Phase phase() const{return phase_;} uint32_t session() const{return sid_;} uint64_t generation() const{return generation_;} uint32_t last_sent() const{return seq_;}
 };
 // A fresh slot is never replayed. Missed slots remain in the denominator.
 struct Slots { uint32_t next=0; uint64_t scheduled=0,skipped=0; bool started=false; void start(uint32_t now){next=now;started=true;} bool due(uint32_t now); };

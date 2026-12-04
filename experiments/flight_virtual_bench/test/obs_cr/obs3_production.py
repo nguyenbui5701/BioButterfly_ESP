@@ -1,0 +1,246 @@
+"""OBS3-only local admission, independent prehook and one-use build path.
+No receipt is issued by this module. The separate exact SA/Owner release record
+must be installed by the trusted local Owner after source freeze. No device API.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+from obs3_admission import E, G, F, ROLES, GATES, PRIVATE, ROLE_PATHS, SOURCE_PATHS, HOST_PATHS, need, digest, hexid
+from obs3_preflight import BASE, blob
+
+MANIFEST_SHA='de450c739d91b3c45aca83ffbbd7d5d0f8e2e9df95c4cc3eae279cd6718d5294'
+PRIOR_APPS={'tx':(821088,'56cd2fbe6f1ded1b564e966bab1486d000006ac039b565346299f0babf38cf22'),'rx':(799536,'ce09406e0fedba1da29f7b020817b65a2de816198c557f11266afcc987e88f23')}
+PKGS={'framework-arduinoespressif32':'3.20017.0','tool-esptoolpy':'1.40501.0','toolchain-xtensa-esp32':'8.4.0+2021r2-patch5','toolchain-riscv32-esp':'8.4.0+2021r2-patch5','tool-scons':'4.40801.0'}
+CHIPS={'fcl_tx':('esp32','toolchain-xtensa-esp32','xtensa-esp32-elf'),'fcl_rx':('esp32c3','toolchain-riscv32-esp','riscv32-esp-elf')}
+NAMESPACE='OBS3_ONE_USE'
+
+
+def sha(p):
+    h=hashlib.sha256()
+    with Path(p).open('rb') as f:
+        for b in iter(lambda:f.read(65536),b''):h.update(b)
+    return h.hexdigest()
+
+
+def read_json(p):
+    p=Path(p);need(p.is_file() and not p.is_symlink() and p.stat().st_size<=8*1024*1024,'invalid local JSON')
+    def unique(pairs):
+        out={}
+        for k,v in pairs:need(k not in out,'duplicate local JSON key');out[k]=v
+        return out
+    return json.loads(p.read_bytes(),object_pairs_hook=unique)
+
+
+def exclusive(p,d):
+    with Path(p).open('x',encoding='utf-8') as f:
+        json.dump(d,f,sort_keys=True);f.write('\n');f.flush();os.fsync(f.fileno())
+
+
+def command(args):
+    p=subprocess.run([str(a) for a in args],capture_output=True,text=True,timeout=30,check=False)
+    need(p.returncode==0,'read-only tool exit');return p.stdout
+
+
+def collect_sdk(core,run=command):
+    core=Path(core).resolve();packages=core/'packages';framework=packages/'framework-arduinoespressif32'
+    need(read_json(core/'platforms/espressif32/platform.json')['version']=='6.9.0','platform version')
+    identities={'platform':sha(core/'platforms/espressif32/platform.json'),'packages':{}}
+    for n,v in PKGS.items():
+        p=packages/n/'package.json';need(read_json(p)['version']==v,'package version '+n);identities['packages'][n]=sha(p)
+    identities['pio']=run([sys.executable,'-m','platformio','--version']).strip();need(identities['pio'].startswith('PlatformIO Core, version '),'PIO identity')
+    exe='.exe' if os.name=='nt' else ''
+    for role,(chip,tool,prefix) in CHIPS.items():
+        sdk=framework/'tools/sdk'/chip;header=sdk/'include/mbedtls/mbedtls/include/mbedtls/constant_time.h';archive=sdk/'lib/libmbedcrypto.a';version=sdk/'include/esp_common/include/esp_idf_version.h';nm=packages/tool/'bin'/(prefix+'-nm'+exe);cc=packages/tool/'bin'/(prefix+'-g++'+exe)
+        paths={'header':header,'archive':archive,'version':version,'nm':nm,'compiler':cc}
+        need(all(p.is_file() for p in paths.values()),'SDK input missing '+role)
+        need(re.search(rb'int\s+mbedtls_ct_memcmp\s*\(\s*const void\s*\*\s*\w+\s*,\s*const void\s*\*\s*\w+\s*,\s*size_t\s+\w+\s*\)\s*;',header.read_bytes()) is not None,'SDK declaration '+role)
+        for k,v in (('MAJOR',4),('MINOR',4),('PATCH',7)):
+            need(re.search(rb'^\s*#\s*define\s+ESP_IDF_VERSION_'+k.encode()+rb'\s+'+str(v).encode()+rb'\b',version.read_bytes(),re.M) is not None,'SDK 4.4.7 '+role)
+        need(re.search(r'^\s*[0-9a-fA-F]+\s+T\s+mbedtls_ct_memcmp\s*$',run([nm,'-g','--defined-only',archive]),re.M) is not None,'SDK C symbol '+role)
+        ccversion=run([cc,'--version']).splitlines()[0];need('8.4.0' in ccversion,'compiler version '+role)
+        identities[role]={'files':{k:{'path':str(p.resolve()),'sha256':sha(p)} for k,p in paths.items()},'version':ccversion}
+    return identities
+
+
+def git(repo,*args):return command(['git','-C',repo,*args]).strip()
+def common(repo):return Path(git(repo,'rev-parse','--path-format=absolute','--git-common-dir')).resolve()
+
+
+def collect_source(repo,head):
+    repo=Path(repo).resolve();need(hexid(head,40) and Path(git(repo,'rev-parse','--show-toplevel')).resolve()==repo,'source root')
+    need(git(repo,'rev-parse','HEAD')==head and not git(repo,'status','--porcelain','--untracked-files=all'),'source changed/dirty')
+    remote=git(repo,'remote','get-url','origin').lower().removesuffix('.git');need(remote in ('https://github.com/nguyenbui5701/biobutterfly_esp','git@github.com:nguyenbui5701/biobutterfly_esp'),'repository identity')
+    command(['git','-C',repo,'merge-base','--is-ancestor',BASE,head])
+    def tree(ref):
+        result={}
+        for line in git(repo,'ls-tree','-r',ref).splitlines():
+            meta,path=line.split('\t',1);mode,kind,identity=meta.split();result[path]=(mode,kind,identity)
+        return result
+    current,old=tree(head),tree(BASE);frozen={p:v[2] for p,v in old.items() if v[1]=='blob' and ((p.startswith('experiments/') and not p.startswith(E)) or p in (E+'include/fc_link.h',E+'src/fc_link.cpp',E+'src/fc_crypto.cpp'))}
+    need(len(frozen)==132 and all(current.get(p)==old[p] for p in frozen),'frozen132 identity')
+    scope={p:v for p,v in current.items() if p.startswith(E) or p in frozen}
+    need(set(SOURCE_PATHS+HOST_PATHS)<=set(scope),'compile/host closure missing')
+    for p,(mode,kind,identity) in scope.items():
+        f=repo/p;need(kind=='blob' and mode in ('100644','100755') and f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(repo),'unsafe tracked source path')
+        need(blob(f.read_bytes())==identity,'checkout blob mismatch '+p)
+    compile_dirs={p for p in current if p.startswith(E+'include/') or p.startswith(E+'src/')}
+    need(compile_dirs=={p for p in SOURCE_PATHS if p.startswith(E+'include/') or p.startswith(E+'src/')},'unexpected tracked compile input')
+    need(not any(p.startswith(E+'lib/') for p in current),'unexpected local library')
+    # No ignored extra compilation input or override under source/include/test.
+    ignored=git(repo,'ls-files','--others','--ignored','--exclude-standard','--',E+'include',E+'src',E+'test',E+'platformio_override.ini')
+    need(set(ignored.splitlines())<=set(E+p for p in PRIVATE),'extra ignored build input')
+    need(not (repo/E/'platformio_override.ini').exists(),'PIO override')
+    need(git(repo,'rev-parse','HEAD')==head and not git(repo,'status','--porcelain','--untracked-files=all'),'source changed during collection')
+    return dict(head=head,tree=git(repo,'rev-parse',head+'^{tree}'),source={p:v[2] for p,v in scope.items()},frozen=frozen,roles={k:list(v) for k,v in ROLE_PATHS.items()},common=str(common(repo)),repo=str(repo))
+
+
+def array(data,name,n):
+    m=re.search(rb'\b'+name.encode()+rb'\s*\[\s*(?:'+str(n).encode()+rb')?\s*\]\s*=\s*\{([^{}]*)\}',data)
+    need(m is not None,'private array schema');t=m.group(1).strip().rstrip(b',').split(b',')
+    need(len(t)==n and all(re.fullmatch(rb'\s*(?:0[xX][0-9a-fA-F]{1,2}|[0-9]{1,3})\s*',x) for x in t),'private array shape')
+    v=[int(x.strip(),16 if x.strip().lower().startswith(b'0x') else 10) for x in t];need(all(0<=x<=255 for x in v),'private array range');return bytes(v)
+
+
+def collect_private(repo,prior,original,core):
+    repo,prior,original=map(lambda p:Path(p).resolve(),(repo,prior,original));need(len({repo,prior,original})==3 and common(repo)==common(prior)==common(original),'historical worktree identity')
+    need(git(prior,'rev-parse','HEAD')==BASE,'prior built HEAD');old=prior/E;root=repo/E;local=old/'evidence/local/I1_R2';receipt=read_json(local/'receipt.json');manifest=read_json(local/'manifest.json');ledger=read_json(common(repo)/'task004_private/I1_R2_ONE_USE.json')
+    need(sha(local/'manifest.json')==MANIFEST_SHA and manifest['head']==receipt['head']==ledger['head']==BASE and manifest['status']=='DUAL_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED' and manifest['hardware_actions']==0,'prior artifact manifest')
+    need(receipt['status']=='CONSUMED_BUILD_EXIT_ZERO' and receipt['next_role'] is None and receipt['tx_collection_pass'] is True and receipt['owner_approval']==ledger['owner_approval']=='I1_R2_BUILD_GO '+BASE and ledger['scope']=='I1_R2 offline build only','prior receipt/ledger')
+    need(receipt['admission_sha256']==sha(old/'evidence/r2/admission.json'),'prior admission')
+    for role in ROLES:need((local/(role+'.consumed')).read_text().strip()==BASE,'prior role marker')
+    need(set(receipt['private_hashes'])==set(PRIVATE),'prior private inventory')
+    for p,h in receipt['private_hashes'].items():
+        for base in (old,root):
+            f=base/p;need(f.is_file() and not f.is_symlink() and sha(f)==h,'private identity')
+        command(['git','-C',repo,'check-ignore','-q',E+p])
+    need((root/PRIVATE[0]).read_bytes()==(original/G/'include/local_config.h').read_bytes(),'historical TASK002 pair')
+    data=(root/PRIVATE[0]).read_bytes();keydata=(root/PRIVATE[1]).read_bytes();tx,rx,pmk,lmk=[array(data,k,n) for k,n in (('tx_mac',6),('rx_mac',6),('pmk',16),('lmk',16))];key=array(keydata,'fc_app_key',32)
+    need(tx!=rx and all(any(v) for v in (tx,rx,pmk,lmk,key)) and all(key[i:i+16] not in (pmk,lmk) for i in (0,16)),'private pair/key validity')
+    boot=Path(core).resolve()/'packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin'
+    for name,(size,h) in PRIOR_APPS.items():
+        item=manifest['roles'][name];need(item['build_exit']==0,'prior build exit');d=old/'.pio/build'/('fcl_'+name);files=item['artifacts'];need(set(files)=={'firmware.bin','bootloader.bin','partitions.bin','firmware.elf','firmware.map','boot_app0.bin'},'prior artifact inventory')
+        for n,x in files.items():
+            p=boot if n=='boot_app0.bin' else d/n;need(p.is_file() and p.stat().st_size==x['bytes'] and sha(p)==x['sha256'],'prior artifact identity')
+        need(files['firmware.bin']=={'bytes':size,'sha256':h},'prior accepted app identity')
+    # These hashes stay inside the local context/receipt, never in console output.
+    return dict(private=receipt['private_hashes'],prior_receipt_sha256=sha(local/'receipt.json'),prior_manifest_sha256=sha(local/'manifest.json'),prior_ledger_sha256=sha(common(repo)/'task004_private/I1_R2_ONE_USE.json'),prior_sdk=receipt['sdk_symbol_preflight'])
+
+
+def collect_gates(repo,head,gatefile):
+    m=read_json(gatefile);need(set(m)=={'schema','head','gates'} and m['schema']=='OBS3_GATE_EVIDENCE_V1' and m['head']==head and set(m['gates'])==set(GATES),'gate evidence inventory')
+    for g,x in m['gates'].items():
+        need(set(x)=={'status','command','exit','log','sha256'} and x['status']=='PASS' and type(x['exit']) is int and x['exit']==0 and type(x['command']) is str and bool(x['command']),'gate evidence status '+g)
+        p=Path(repo)/x['log'];need(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(Path(repo).resolve()/E) and hexid(x['sha256'],64) and sha(p)==x['sha256'],'gate log identity '+g)
+    return m
+
+
+class LocalContext:
+    def __init__(self,repo,head,prior,original,core,gatefile):
+        self.repo=Path(repo).resolve();self.head=head;self.prior=Path(prior).resolve();self.original=Path(original).resolve();self.core=Path(core).resolve();self.gatefile=Path(gatefile).resolve()
+        self.root=common(self.repo)/'task004_private'
+    def observe(self):
+        source=collect_source(self.repo,self.head);sdk=collect_sdk(self.core);private=collect_private(self.repo,self.prior,self.original,self.core);gates=collect_gates(self.repo,self.head,self.gatefile)
+        for role in ROLES:
+            prior_sdk=private['prior_sdk'][role[4:]]
+            need(prior_sdk['defined_external_c_symbol'] is True and all(sdk[role]['files'][k]['sha256']==prior_sdk[k+'_sha256'] for k in ('header','archive')),'prior SDK mismatch')
+        return dict(source=source,sdk=sdk,private=private,gates=gates)
+    def settings(self):return dict(repo=str(self.repo),head=self.head,prior=str(self.prior),original=str(self.original),core=str(self.core),gatefile=str(self.gatefile))
+
+
+def approval_schema(snapshot):
+    s=snapshot['source'];return dict(schema='OBS3_EXTERNAL_RELEASE_V1',scope='OBS3_OFFLINE_DUAL_BUILD_ONLY',head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),sa_disposition='D01_D11_B1_B2_B3_ACCEPTED',owner_go='OBS3_BUILD_GO '+s['head']+' '+digest(snapshot))
+
+
+def validate(snapshot,receipt,approval):
+    # Owner release is an independent local trust anchor, not created by this
+    # launcher; no receipt can self-authorize. Local filesystem administration
+    # is the trust boundary (not a cryptographic signature protocol).
+    need(type(approval) is dict and set(approval)==set(approval_schema(snapshot))|{'sa_review_url'} and all(approval[k]==v for k,v in approval_schema(snapshot).items()),'external exact Owner/SA release')
+    need(re.fullmatch(r'https://github\.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-[0-9]+',approval['sa_review_url']) is not None,'SA review identity')
+    s=snapshot['source'];expected=dict(schema='OBS3_ONE_USE_V1',status='NEW',scope='OBS3_OFFLINE_DUAL_BUILD_ONLY',head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),release_sha256=digest(approval),roles=list(ROLES),prior_receipt_sha256=snapshot['private']['prior_receipt_sha256'])
+    need(receipt==expected,'receipt mismatch')
+
+
+def trusted_root(ctx):
+    root=Path(ctx.root);need(root.is_dir() and not root.is_symlink(),'canonical ledger root');return root
+
+
+def prehook(ctx,role,lease):
+    root=trusted_root(ctx);p=root/NAMESPACE
+    need(role in ROLES and p.is_dir() and not p.is_symlink() and not (p/'STOP.json').exists() and not (p/'PASS.json').exists(),'no active OBS3 lease')
+    receipt=read_json(p/'receipt.json');approval=read_json(root/'OBS3_EXTERNAL_RELEASE.json');snapshot=ctx.observe();validate(snapshot,receipt,approval)
+    need(read_json(p/'context.json')==ctx.settings(),'lease context mismatch')
+    issued=read_json(p/(role+'.lease'));need(issued==dict(role=role,head=receipt['head'],lease=lease) and hexid(lease,64),'wrong role/lease')
+    need(role!='fcl_rx' or read_json(p/'fcl_tx.collection')['ok'] is True,'TX collection not complete')
+    exclusive(p/(role+'.consumed'),issued);return receipt['head']
+
+
+def launch(ctx,receipt,driver):
+    root=trusted_root(ctx);approval=read_json(root/'OBS3_EXTERNAL_RELEASE.json');snapshot=ctx.observe();validate(snapshot,receipt,approval)
+    p=root/NAMESPACE;p.mkdir(exist_ok=False)
+    try:
+        exclusive(p/'receipt.json',receipt);exclusive(p/'context.json',ctx.settings())
+        for role in ROLES:
+            need(ctx.observe()==snapshot and read_json(root/'OBS3_EXTERNAL_RELEASE.json')==approval,'identity changed before role')
+            lease=secrets.token_hex(32);exclusive(p/(role+'.lease'),dict(role=role,head=receipt['head'],lease=lease))
+            rc=driver.build(role,lease,p);exclusive(p/(role+'.exit'),dict(exit=rc));need(type(rc) is int and rc==0 and (p/(role+'.consumed')).is_file(),'build or prehook failure')
+            result=driver.collect(role,p);need(type(result) is dict and result.get('ok') is True,'artifact collection failure');exclusive(p/(role+'.collection'),result)
+        need(ctx.observe()==snapshot,'identity changed after build');exclusive(p/'PASS.json',dict(status='DUAL_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED'));return True
+    except BaseException:
+        if not (p/'STOP.json').exists():exclusive(p/'STOP.json',dict(status='CONSUMED_STOP'))
+        raise
+
+
+class OfflineDriver:
+    def __init__(self,ctx,process=subprocess.run):self.ctx=ctx;self.process=process
+    def environment(self,lease=None):
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith(('PLATFORMIO_','PIO_','GIT_','SCONS_','OBS3_')) and k.upper() not in ('PYTHONPATH','PYTHONHOME','CC','CXX','CFLAGS','CXXFLAGS','LDFLAGS','CPATH','C_INCLUDE_PATH','CPLUS_INCLUDE_PATH','LIBRARY_PATH')}
+        env.update(PLATFORMIO_CORE_DIR=str(self.ctx.core),PYTHONDONTWRITEBYTECODE='1',PLATFORMIO_SETTING_ENABLE_TELEMETRY='no',PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL='0')
+        if lease is not None:env['OBS3_LEASE']=lease
+        return env
+    def run(self,log,args,lease=None,timeout=60):
+        with Path(log).open('xb') as out:
+            return self.process([str(a) for a in args],cwd=self.ctx.repo/E,env=self.environment(lease),stdout=out,stderr=subprocess.STDOUT,timeout=timeout,check=False).returncode
+    def build(self,role,lease,ledger):
+        need(role in ROLES and hexid(lease,64),'offline build role/lease')
+        return self.run(ledger/(role+'.build.log'),[sys.executable,'-m','platformio','run','-v','-e',role],lease,1800)
+    def collect(self,role,ledger):
+        need(role in ROLES,'collection role');chip,tool,prefix=CHIPS[role];packages=self.ctx.core/'packages';framework=packages/'framework-arduinoespressif32';esptool=packages/'tool-esptoolpy/esptool.py';part=framework/'tools/gen_esp32part.py';exe='.exe' if os.name=='nt' else '';nm=packages/tool/'bin'/(prefix+'-nm'+exe);size=packages/tool/'bin'/(prefix+'-size'+exe)
+        root=self.ctx.repo/E/'.pio/build'/role;files={n:root/n for n in ('firmware.bin','bootloader.bin','partitions.bin','firmware.elf','firmware.map')};files['boot_app0.bin']=framework/'tools/partitions/boot_app0.bin'
+        need(all(p.is_file() and p.stat().st_size>0 for p in files.values()) and all(p.is_file() for p in (esptool,part,nm,size)),'missing build artifacts/tools')
+        calls={'packages':[sys.executable,'-m','platformio','pkg','list','-e',role],'app_image':[sys.executable,esptool,'--chip',chip,'image_info',files['firmware.bin']],'boot_image':[sys.executable,esptool,'--chip',chip,'image_info',files['bootloader.bin']],'partition':[sys.executable,part,files['partitions.bin']],'nm':[nm,'-g','--defined-only',files['firmware.elf']],'nm_demangled':[nm,'-C','--defined-only',files['firmware.elf']],'size':[size,'-A',files['firmware.elf']]}
+        logs={}
+        for name,args in calls.items():
+            path=ledger/(role+'.'+name+'.log');rc=self.run(path,args);need(rc==0 and path.stat().st_size>0,'artifact collection command '+name);logs[name]={'exit':rc,'sha256':sha(path)}
+        raw=(ledger/(role+'.nm.log')).read_text(errors='replace');need(re.search(r'^\s*[0-9a-fA-F]+\s+T\s+mbedtls_ct_memcmp\s*$',raw,re.M) is not None,'linked C symbol missing')
+        return dict(ok=True,artifacts={n:dict(bytes=p.stat().st_size,sha256=sha(p)) for n,p in files.items()},logs=logs,artifact_review='I2_F01_F02_HELD')
+
+
+def hook(role):
+    repo=Path(__file__).resolve().parents[4];root=common(repo)/'task004_private';p=root/NAMESPACE
+    need(p.is_dir() and not p.is_symlink(),'OBS3_BUILD_HELD: no active ledger')
+    settings=read_json(p/'context.json');need(Path(settings['repo']).resolve()==repo,'wrong worktree lease')
+    return prehook(LocalContext(**settings),role,os.environ.get('OBS3_LEASE',''))
+
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--head',required=True);p.add_argument('--prior',required=True);p.add_argument('--original',required=True);p.add_argument('--core',required=True);p.add_argument('--gates',required=True);p.add_argument('--receipt');a=p.parse_args()
+    try:
+        ctx=LocalContext(Path(__file__).resolve().parents[4],a.head,a.prior,a.original,a.core,a.gates)
+        if a.receipt is None:
+            x=ctx.observe();print('OBS3_READ_ONLY_PREFLIGHT_PASS: source/frozen132/SDK/prior/private/gates verified locally; OBS3 HELD');return 2
+        # A receipt is read from the canonical private root only; no release file
+        # is generated here. No invocation is released under current source GO.
+        receipt=Path(a.receipt);need(not receipt.is_symlink() and receipt.resolve()==ctx.root/'OBS3_RECEIPT.json','canonical receipt path')
+        need(not (ctx.repo/E/'.pio').exists(),'candidate build namespace already exists')
+        launch(ctx,read_json(receipt),OfflineDriver(ctx));return 0
+    except (ValueError,KeyError,OSError,subprocess.SubprocessError,TypeError):
+        print('OBS3_STOP_OR_HELD: local source/authorization/qualification failure (private details withheld)');return 1
+if __name__=='__main__':raise SystemExit(main())

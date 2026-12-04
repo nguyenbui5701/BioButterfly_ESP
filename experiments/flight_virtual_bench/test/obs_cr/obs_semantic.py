@@ -4,6 +4,7 @@ import sys
 from obs_runtime import STAGES, RESETS, need, prefix, elapsed, MASK, uint
 from obs_witness import verify_witness
 from obs_order import verify_slots, verify_order
+from obs_anchors import reconcile_anchors, locate, order
 
 FORMAL=('normal','stop_timeout','mock_fault','tx_rebind','rx_rebind')
 
@@ -38,7 +39,7 @@ def calibration(lines):
 
 def formal(lines,phase):
     if phase=='tx_rebind':calibration(lines)
-    old=_old();streams=[];brackets=[]
+    old=_old();streams=[];anchors=[]
     for role in ('TX','RX'):
         start=one(lines,'FC_CAPTURE',role);end=one(lines,'FC_END',role);one(lines,'FC_TRACE_END',role);one(lines,'FC_BEGIN',role)
         need(start['boot']==end['boot'] and start['journal_index']<=end['journal_index'],'capture identity/order')
@@ -46,15 +47,13 @@ def formal(lines,phase):
         pre=[x for x in status if x['journal_index']<start['journal_index']];post=[x for x in status if x['journal_index']>end['journal_index']]
         need(pre and post,'phase-local status brackets');b,a=pre[-1],post[-1];bd,ad=clean_status(b),clean_status(a)
         need(b['boot']==a['boot']==start['boot'] and b['data']['phase']==3 and a['data']['phase']==0 and not a['data']['pending'] and not ad['auth']['pending'] and not ad['emit']['pending'] and not ad['emit']['stored'] and not ad['ingress']['pending'],'formal drain/identity')
-        brackets.append((bd,ad))
         raw='\n'.join(x['line'] for x in lines if x['role']==role and x['direction']=='in' and not x['tag'].startswith('FC_OBS_') and x['tag']!='ROLE=')+'\n'
-        streams.append(old.capture(raw.encode('ascii'),role))
+        stream=old.capture(raw.encode('ascii'),role);anchors.append(reconcile_anchors(lines,role,start,end,b,a,stream));streams.append(stream)
     tx,rx=streams;v=old.reconcile(tx,rx,phase=='normal');g=old.gestures(rx,v)
     # All scheduled slots, including pre-capture boundary gap, remain in denominator.
     total=verify_slots(tx,v,phase=='normal')
-    b,a=brackets[1];counts=[y-x for x,y in zip(b['kind_values'],a['kind_values'])];need(all(x>=0 for x in counts),'phase counter reversal')
-    # Strict trace reconciliation: any unobserved accepted frame is HOLD, not silently credited.
-    need(counts[4*13]==sum(x['out']=='R' for x in rx['rows']) and counts[4*13+1]==sum(x['out']=='B' for x in rx['rows']),'phase-local accepted/STOP conservation')
+    need(all(a['session']==v['session'] for a in anchors),'anchor trace session')
+    need(one(lines,'FC_CAPTURE','RX')['journal_index']<one(lines,'FC_CAPTURE','TX')['journal_index'] and one(lines,'FC_END','TX')['journal_index']<one(lines,'FC_END','RX')['journal_index'],'formal capture/end role order')
     local=rows(lines,'FC_OBS_LOCAL','RX');ready=[x for x in local if x['data']['event']=='ready'];ends=[x for x in local if x['data']['event']=='end'];pre=[x for x in local if x['data']['event']=='pre_ready']
     need(len(ready)==len(ends)==1 and pre and all(local_safe(x['data']) for x in ready+ends+pre),'fresh actual lifecycle')
     need(ready[0]['data']['session']==v['session'] and ready[0]['journal_index']<one(lines,'FC_CAPTURE','RX')['journal_index'],'ready/session')
@@ -77,11 +76,21 @@ def formal(lines,phase):
         marks=[one(lines,k,'RX') for k in ('FC_MOCK_FAULT','FC_MOCK_RESTORED','FC_MOCK_CLEAR')];need(marks[0]['journal_index']<marks[1]['journal_index']<marks[2]['journal_index'],'mock order')
         need(any(x['data']['mode']==5 and local_safe(x['data']) for x in local) and any(x['data']['mode']==1 and x['data']['reason']==13 for x in local),'mock fault/clear actual state')
         need(g['ARM_gestures']>=2,'mock rearm')
-    return dict(status='SEMANTIC_PASS',session=v['session'],pair=v['nonce_pair'],slots=total,exact_R=v['exact_R'],exact_B=v['exact_B'],gestures=g,actual_order=order)
+    return dict(status='SEMANTIC_PASS',session=v['session'],pair=v['nonce_pair'],slots=total,exact_R=v['exact_R'],exact_B=v['exact_B'],gestures=g,actual_order=order,anchors=dict(zip(('TX','RX'),anchors)))
 
 def challenge(lines,phase,resets):
     role=RESETS[phase];peer='RX' if role=='TX' else 'TX';matches=[r for r in resets if r['stage']==phase];need(len(matches)==1,'reset phase');r=matches[0]
     boot=one(lines,'FC_OBS_BOOT',role);need(boot['boot']!=r['old_boot'] and boot['journal_index']>r['index'],'actual new boot')
+    for who in ('TX','RX'):
+        start=one(lines,'FC_CAPTURE',who);anchor=locate(lines,who,'start')
+        need(anchor['boot']==start['boot'] and anchor['data']['session']==r['session'] and anchor['data']['ms']==start['data']['ms'] and order(anchor)<order(start) and start['journal_index']<r['index'],'reset capture start anchor')
+    need(not [x for x in rows(lines,'FC_OBS_ANCHOR',role) if x['data']['edge']=='close'],'reset-side volatile capture not closed')
+    start=one(lines,'FC_CAPTURE',peer);end=one(lines,'FC_END',peer);status=rows(lines,'FC_STATUS',peer)
+    pre=[x for x in status if x['journal_index']<start['journal_index']];post=[x for x in status if x['journal_index']>end['journal_index']]
+    need(pre and post,'reset peer status brackets')
+    raw='\n'.join(x['line'] for x in lines if x['role']==peer and x['direction']=='in' and not x['tag'].startswith('FC_OBS_') and x['tag']!='ROLE=')+'\n'
+    peer_trace=_old().capture(raw.encode('ascii'),peer)
+    reconcile_anchors(lines,peer,start,end,pre[-1],post[-1],peer_trace)
     outcome=verify_witness(lines,r,boot,role)
     em=[x['data'] for x in rows(lines,'FC_OBS_EMIT',peer) if x['boot']==r['peer_boot']]
     # Retained peer dump must independently bind the contemporaneous RX acceptance.
@@ -106,10 +115,17 @@ def challenge(lines,phase,resets):
     return dict(**outcome,session=r['session'])
 
 def verify_through(archive,last):
-    need(last in STAGES,'phase identity');out={};pairs=set();sessions=set()
+    need(last in STAGES,'phase identity');out={};pairs=set();sessions=set();capture_ids={};active={}
     for phase in STAGES[:STAGES.index(last)+1]:
         lines=[x for x in archive['lines'] if x['stage']==phase];need(lines,'empty mandatory phase '+phase)
         for status in rows(lines,'FC_STATUS'):clean_status(status)
+        for anchor in rows(lines,'FC_OBS_ANCHOR'):
+            d=anchor['data'];key=anchor['role'],anchor['boot']
+            if d['edge']=='start':
+                need(key not in active and d['id']==capture_ids.get(key,0)+1,'capture ID sequence');capture_ids[key]=d['id'];active[key]=d['id']
+            else:
+                need(active.pop(key,None)==d['id'],'capture ID close')
+
         if phase=='admit':
             for role in ('TX','RX'):one(lines,'FC_OBS_BOOT',role)
             b=[x for x in rows(lines,'FC_OBS_LOCAL','RX') if x['data']['event']=='boot'];need(len(b)==1 and local_safe(b[0]['data']),'boot state');v={'status':'SEMANTIC_PASS'}
@@ -117,12 +133,12 @@ def verify_through(archive,last):
         elif phase in FORMAL:
             v=formal(lines,phase);need(v['session'] not in sessions and v['pair'] not in pairs,'reused session evidence');sessions.add(v['session']);pairs.add(v['pair'])
         elif phase in RESETS:
-            v=challenge(lines,phase,archive['resets']);need(v['session'] not in sessions and (v['pair'] is None or v['pair'] not in pairs),'reused challenge session');sessions.add(v['session']);pairs.add(v['pair']) if v['pair'] else None
+            v=challenge(lines,phase,archive['resets']);r=next(x for x in archive['resets'] if x['stage']==phase);need(active.pop((r['role'],r['old_boot']),None) is not None,'reset lost capture identity');need(v['session'] not in sessions and (v['pair'] is None or v['pair'] not in pairs),'reused challenge session');sessions.add(v['session']);pairs.add(v['pair']) if v['pair'] else None
         else:
             for role in ('TX','RX'):
                 one(lines,'FC_END',role);one(lines,'FC_TRACE_END',role);need(any(x['data']['phase']==0 and clean_status(x) for x in rows(lines,'FC_STATUS',role)),'final status')
             need(any(x['data']['event']=='end' and local_safe(x['data']) for x in rows(lines,'FC_OBS_LOCAL','RX')),'final actual safe end');v={'status':'SEMANTIC_PASS'}
-        out[phase]=v
+        need(not active,'unclosed capture anchor');out[phase]=v
     return out
 
 def verify_all(archive):
