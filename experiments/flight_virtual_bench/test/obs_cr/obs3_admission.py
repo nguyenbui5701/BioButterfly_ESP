@@ -25,7 +25,11 @@ HOST_PATHS=tuple(sorted(E+'test/obs_cr/'+p for p in (
     'obs_archive.py','obs_runtime.py','obs_semantic.py','obs_witness.py',
     'obs_order.py','obs_reopen.py','test_obs_campaign.py','test_obs_r61.cpp',
     'test_obs_r6.cpp','run_obs3.py','obs3_admission.py','test_obs3_admission.py',
-)))+(E+'test/i2/i3_verify.py',)
+    'obs_bound_runner.py','test_obs_bound_runner.py','obs3_preflight.py','test_obs3_preflight.py',
+    'test_obs_runtime.py','test_obs_r1_runtime.py','test_obs_monitor_archive.py',
+    'test_obs_witness.py','test_obs_order.py','test_obs3_guard.py',
+    'qualify_obs_r1.py','obs_r1_native.inc','test_obs_logger.cpp',
+)))+(E+'test/i2/i3_verify.py',E+'test/test_session.cpp')
 
 
 def pins(value, paths):
