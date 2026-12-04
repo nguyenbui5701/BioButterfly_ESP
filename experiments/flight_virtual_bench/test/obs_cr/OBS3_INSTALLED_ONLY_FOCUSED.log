@@ -1,0 +1,31 @@
+COMMAND=python -B -m unittest -v test_obs_admission_residual.OfflineTests test_obs_admission_residual.SourceTests.test_actual_context_offline_missing_before_admission test_obs3_production.ProductionTests test_obs3_production.OfflineDriverTests
+test_installed_resolver_denies_acquisition (test_obs_admission_residual.OfflineTests.test_installed_resolver_denies_acquisition) ... ok
+test_installed_roots_missing_mutated (test_obs_admission_residual.OfflineTests.test_installed_roots_missing_mutated) ... ok
+test_missing_contract (test_obs_admission_residual.OfflineTests.test_missing_contract) ... ok
+test_network_normal_and_integrity (test_obs_admission_residual.OfflineTests.test_network_normal_and_integrity) ... ok
+test_observed_tool_package_pins (test_obs_admission_residual.OfflineTests.test_observed_tool_package_pins) ... ok
+test_override_environment (test_obs_admission_residual.OfflineTests.test_override_environment) ... ok
+test_policy_and_tool_pins (test_obs_admission_residual.OfflineTests.test_policy_and_tool_pins) ... ok
+test_actual_context_offline_missing_before_admission (test_obs_admission_residual.SourceTests.test_actual_context_offline_missing_before_admission) ... ok
+test_build_failure_blocks_rx (test_obs3_production.ProductionTests.test_build_failure_blocks_rx) ... ok
+test_collection_failure_blocks_rx (test_obs3_production.ProductionTests.test_collection_failure_blocks_rx) ... ok
+test_concurrency (test_obs3_production.ProductionTests.test_concurrency) ... ok
+test_crash_consumes (test_obs3_production.ProductionTests.test_crash_consumes) ... ok
+test_direct_hook_denied (test_obs3_production.ProductionTests.test_direct_hook_denied) ... ok
+test_dual_and_reentry (test_obs3_production.ProductionTests.test_dual_and_reentry) ... ok
+test_missing_external_release (test_obs3_production.ProductionTests.test_missing_external_release) ... ok
+test_missing_or_forged_receipt (test_obs3_production.ProductionTests.test_missing_or_forged_receipt) ... ok
+test_mutation (test_obs3_production.ProductionTests.test_mutation) ... ok
+test_partial_directory_consumed (test_obs3_production.ProductionTests.test_partial_directory_consumed) ... ok
+test_post_collection_integrity_blocks_rx (test_obs3_production.ProductionTests.test_post_collection_integrity_blocks_rx) ... ok
+test_post_tx_integrity_blocks_collection_and_rx (test_obs3_production.ProductionTests.test_post_tx_integrity_blocks_collection_and_rx) ... ok
+test_role_lease_and_wrong_order (test_obs3_production.ProductionTests.test_role_lease_and_wrong_order) ... ok
+test_symlink_namespace_denied (test_obs3_production.ProductionTests.test_symlink_namespace_denied) ... ok
+test_actual_driver_fake_subprocess (test_obs3_production.OfflineDriverTests.test_actual_driver_fake_subprocess) ... ok
+test_guard_denial_and_missing_child (test_obs3_production.OfflineDriverTests.test_guard_denial_and_missing_child) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 0.190s
+
+OK
+EXEC_EXIT=0

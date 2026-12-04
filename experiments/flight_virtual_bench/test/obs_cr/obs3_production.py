@@ -229,9 +229,14 @@ def launch(ctx,receipt,driver):
         exclusive(p/'receipt.json',receipt);exclusive(p/'context.json',ctx.settings())
         for role in ROLES:
             need(ctx.observe()==snapshot and read_json(root/'OBS3_EXTERNAL_RELEASE.json')==approval,'identity changed before role')
+            exclusive(p/(role+'.integrity_before_build'),dict(admission_sha256=digest(snapshot)))
             lease=secrets.token_hex(32);exclusive(p/(role+'.lease'),dict(role=role,head=receipt['head'],lease=lease))
             rc=driver.build(role,lease,p);exclusive(p/(role+'.exit'),dict(exit=rc));need(type(rc) is int and rc==0 and (p/(role+'.consumed')).is_file(),'build or prehook failure')
-            result=driver.collect(role,p);need(type(result) is dict and result.get('ok') is True,'artifact collection failure');exclusive(p/(role+'.collection'),result)
+            need(ctx.observe()==snapshot,'identity changed after role build')
+            exclusive(p/(role+'.integrity_after_build'),dict(admission_sha256=digest(snapshot)))
+            result=driver.collect(role,p);need(type(result) is dict and result.get('ok') is True,'artifact collection failure')
+            need(ctx.observe()==snapshot,'identity changed during role collection')
+            exclusive(p/(role+'.integrity_after_collection'),dict(admission_sha256=digest(snapshot)));exclusive(p/(role+'.collection'),result)
         need(ctx.observe()==snapshot,'identity changed after build');exclusive(p/'PASS.json',dict(status='DUAL_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED'));return True
     except BaseException:
         if not (p/'STOP.json').exists():exclusive(p/'STOP.json',dict(status='CONSUMED_STOP'))
@@ -239,15 +244,25 @@ def launch(ctx,receipt,driver):
 
 
 class OfflineDriver:
-    def __init__(self,ctx,process=subprocess.run):self.ctx=ctx;self.process=process
+    def __init__(self,ctx,process=subprocess.run):self.ctx=ctx;self.process=process;self._policy=None
     def environment(self,lease=None):
-        reject_overrides(self.ctx.core);offline=self.ctx.offline();env=clean_env(offline['tools']['path'])
+        reject_overrides(self.ctx.core)
+        if self._policy is None:self._policy=self.ctx.offline()
+        env=clean_env(self._policy['tools']['path'])
         env.update(PLATFORMIO_CORE_DIR=str(self.ctx.core),PYTHONDONTWRITEBYTECODE='1',PLATFORMIO_SETTING_ENABLE_TELEMETRY='no',PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL='0')
         if lease is not None:env['OBS3_LEASE']=lease
         return env
     def run(self,log,args,lease=None,timeout=60):
+        env=self.environment(lease);args=[str(a) for a in args]
+        if args[1:5]==['-I','-B','-m','platformio']:
+            cache=Path(log).parent/'guard_pycache';cache.mkdir(exist_ok=True);need(not any(cache.iterdir()),'guard cache not empty');env['OBS3_GUARD_CACHE']=str(cache)
+            args=[sys.executable,'-I','-B','-X','pycache_prefix='+str(cache),str(Path(__file__).with_name('obs3_offline.py')),'cli',str(self.ctx.core),*args[5:]]
         with Path(log).open('xb') as out:
-            return self.process([str(a) for a in args],cwd=self.ctx.repo/E,env=self.environment(lease),stdout=out,stderr=subprocess.STDOUT,timeout=timeout,check=False).returncode
+            rc=self.process(args,cwd=self.ctx.repo/E,env=env,stdout=out,stderr=subprocess.STDOUT,timeout=timeout,check=False).returncode
+        if 'OBS3_GUARD_CACHE' in env and rc==0:
+            raw=Path(log).read_bytes();need(b'OBS3_INSTALLED_ONLY_GUARD_ACTIVE=cli' in raw and b'OBS3_ACQUISITION_DENIED=' not in raw,'installed-only guard evidence failure')
+            if lease is not None and rc==0:need(b'OBS3_INSTALLED_ONLY_GUARD_ACTIVE=scons' in raw,'SCons guard evidence missing')
+        return rc
     def build(self,role,lease,ledger):
         need(role in ROLES and hexid(lease,64),'offline build role/lease')
         return self.run(ledger/(role+'.build.log'),[sys.executable,'-I','-B','-m','platformio','run','-v','-e',role],lease,1800)

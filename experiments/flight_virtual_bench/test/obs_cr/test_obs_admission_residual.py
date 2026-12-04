@@ -43,25 +43,49 @@ class SourceTests(BaseCollector):
         with self.assertRaisesRegex(ValueError,'gate log path'):collect_gates(self.repo,self.head,f)
     def test_actual_context_offline_missing_before_admission(self):
         ctx=LocalContext(self.repo,self.head,self.prior,self.original,self.core,self.parent/'gate-fixture.json')
-        with self.assertRaisesRegex(ValueError,'offline prerequisite missing'):ctx.observe()
+        with self.assertRaisesRegex(ValueError,'installed-only prerequisite missing'):ctx.observe()
 
 class OfflineTests(unittest.TestCase):
     def setUp(self):
-        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.root=Path(t.name);self.core=self.root/'core';self.core.mkdir();self.head='a'*40;self.policy=self.root/'OBS3_OFFLINE_POLICY.log';self.policy.write_bytes(b'fixture OS policy evidence');self.contract=self.root/'OBS3_OFFLINE_ENV.json';self.tools=dict(python='fixture',git='fixture',platformio='fixture',path=[str(self.root)]);self.m=dict(schema='OBS3_OFFLINE_ENV_V1',head=self.head,core=str(self.core),network_boundary='OWNER_ENFORCED_OS_EGRESS_DENY_ALL_PROCESS_TREE',sdk_policy='OWNER_ENFORCED_SDK_READ_ONLY_NO_INSTALL_UPDATE',policy_evidence_sha256=sha(self.policy),tools=self.tools)
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.root=Path(t.name);self.core=self.root/'core';self.core.mkdir();self.head='a'*40;self.policy=self.root/'OBS3_OFFLINE_POLICY.log';self.policy.write_text(json.dumps(dict(schema='OBS3_INSTALLED_ONLY_EVIDENCE_V2',head=self.head,policy=offline.POLICY,probe_exit=0,probe_roles=['fcl_tx','fcl_rx'],probe_sha256='a'*64)));self.contract=self.root/'OBS3_OFFLINE_ENV.json';self.tools=dict(python='fixture',git='fixture',platformio='fixture',path=[str(self.root)]);self.installed={'fixture':{'sha256':'b'*64}};self.m=dict(schema='OBS3_OFFLINE_ENV_V2',head=self.head,core=str(self.core),policy=offline.POLICY,policy_evidence_sha256=sha(self.policy),tools=self.tools,installed=self.installed)
     def collect(self):return offline.collect_offline(self.root,self.head,self.core,read_json,lambda _:self.fail('unexpected real process'))
     def test_missing_contract(self):
-        with self.assertRaisesRegex(ValueError,'offline prerequisite missing'):self.collect()
+        with self.assertRaisesRegex(ValueError,'installed-only prerequisite missing'):self.collect()
     def test_policy_and_tool_pins(self):
         self.contract.write_text(json.dumps(self.m))
-        with patch.object(offline,'observe_tools',return_value=self.tools):self.assertEqual(self.collect(),self.m)
+        with patch.object(offline,'observe_tools',return_value=self.tools),patch.object(offline,'compatible_core'),patch.object(offline,'installed_fingerprints',return_value=self.installed):self.assertEqual(self.collect(),self.m)
         with patch.object(offline,'observe_tools',return_value=dict(self.tools,path=['changed'])):
             with self.assertRaisesRegex(ValueError,'tool environment changed'):self.collect()
         self.policy.write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'policy evidence identity'):self.collect()
-    def test_network_and_install_policy(self):
-        for k in ('network_boundary','sdk_policy'):
-            self.contract.write_text(json.dumps(dict(self.m,**{k:'UNENFORCED'})))
-            with self.assertRaisesRegex(ValueError,'offline policy required'):self.collect()
+    def test_network_normal_and_integrity(self):
+        self.contract.write_text(json.dumps(self.m))
+        with patch.object(offline,'observe_tools',return_value=self.tools),patch.object(offline,'compatible_core'),patch.object(offline,'installed_fingerprints',return_value=self.installed),patch.dict(os.environ,{'HTTPS_PROXY':'http://fixture.invalid'}):self.assertEqual(self.collect(),self.m)
+        with patch.object(offline,'observe_tools',return_value=self.tools),patch.object(offline,'compatible_core'),patch.object(offline,'installed_fingerprints',return_value={'changed':True}):
+            with self.assertRaisesRegex(ValueError,'dependency integrity mismatch'):self.collect()
+        self.contract.write_text(json.dumps(dict(self.m,policy='UNENFORCED')))
+        with self.assertRaisesRegex(ValueError,'installed-only policy required'):self.collect()
+    def test_installed_roots_missing_mutated(self):
+        p=self.core/'platforms/espressif32';p.mkdir(parents=True);(p/'platform.json').write_text('{"packages":{}}')
+        for n in offline.REQUIRED:
+            q=self.core/'packages'/n;q.mkdir(parents=True);(q/'package.json').write_text('{}');(q/'input').write_bytes(b'input')
+        a=offline.installed_fingerprints(self.core);self.assertEqual(len(a),6)
+        q=self.core/'packages'/offline.REQUIRED[0];(q/'input').write_bytes(b'changed');self.assertNotEqual(a,offline.installed_fingerprints(self.core))
+        (q/'package.json').unlink()
+        with self.assertRaisesRegex(ValueError,'dependency missing'):offline.installed_fingerprints(self.core)
+    def test_installed_resolver_denies_acquisition(self):
+        from types import SimpleNamespace
+        root=self.root/'installed';root.mkdir();outside=self.root/'outside';outside.mkdir();calls=[]
+        class Manager:
+            def get_package(self,spec):return {'good':SimpleNamespace(path=root),'outside':SimpleNamespace(path=outside)}.get(spec)
+            def install_dependencies(self,pkg,print_header=False):calls.append(pkg.path)
+        def original(*a,**kw):self.fail('original acquisition called')
+        for n in ('install_from_uri','install_from_registry','install_symlink','_install_tmp_pkg','download','update','_update','uninstall'):setattr(Manager,n,original)
+        class Platform(Manager):pass
+        def deny(reason):raise ValueError(reason)
+        offline.install_only_guard(Manager,Platform,[root],deny);m=Manager();self.assertEqual(m.install('good').path,root);self.assertEqual(m._install('good').path,root);self.assertEqual(calls,[root])
+        for fn in (lambda:m.install('missing'),lambda:m.install('good',force=True),lambda:m.get_package('outside'),lambda:m.install_from_uri('url'),lambda:m.download('url'),lambda:Platform().update('good'),lambda:m.uninstall('good')):
+            with self.assertRaises(ValueError):fn()
     def test_override_environment(self):
         for k in ('PLATFORMIO_EXTRA_CONFIGS','PLATFORMIO_LIB_EXTRA_DIRS','PYTHONPATH','CPATH','GIT_WORK_TREE','SCONSFLAGS','SCONS_CONFIG'):
             with patch.dict(os.environ,{k:'fixture-override'}):

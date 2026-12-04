@@ -60,6 +60,20 @@ class ProductionTests(unittest.TestCase):
         d=Driver(self.ctx,collection=(False,True))
         with self.assertRaises(ValueError):launch(self.ctx,self.r,d)
         self.assertEqual(d.calls,[('build','fcl_tx'),('collect','fcl_tx')]);self.assertTrue((self.p/'STOP.json').is_file())
+    def test_post_tx_integrity_blocks_collection_and_rx(self):
+        d=Driver(self.ctx);orig=d.build
+        def mutate(role,lease,root):
+            rc=orig(role,lease,root);self.ctx.snapshot['sdk']['changed']=True;return rc
+        d.build=mutate
+        with self.assertRaisesRegex(ValueError,'identity changed after role build'):launch(self.ctx,self.r,d)
+        self.assertEqual(d.calls,[('build','fcl_tx')]);self.assertTrue((self.p/'STOP.json').is_file());self.assertTrue((self.p/'fcl_tx.consumed').is_file());self.assertFalse((self.p/'fcl_rx.lease').exists())
+    def test_post_collection_integrity_blocks_rx(self):
+        d=Driver(self.ctx);orig=d.collect
+        def mutate(role,root):
+            r=orig(role,root);self.ctx.snapshot['sdk']['changed']=True;return r
+        d.collect=mutate
+        with self.assertRaisesRegex(ValueError,'identity changed during role collection'):launch(self.ctx,self.r,d)
+        self.assertEqual(d.calls,[('build','fcl_tx'),('collect','fcl_tx')]);self.assertTrue((self.p/'STOP.json').is_file());self.assertFalse((self.p/'fcl_tx.collection').exists())
     def test_crash_consumes(self):
         d=Driver(self.ctx,crash=True)
         with self.assertRaises(KeyboardInterrupt):launch(self.ctx,self.r,d)
@@ -167,6 +181,14 @@ class CollectorTests(unittest.TestCase):
         self.put(self.prior/E/'.pio/build/fcl_rx/firmware.bin',b'mutated')
         with self.assertRaisesRegex(ValueError,'prior artifact identity'):collect_private(self.repo,self.prior,self.original,self.core)
 class OfflineDriverTests(unittest.TestCase):
+    def test_guard_denial_and_missing_child(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);ctx=SimpleNamespace(repo=root/'repo',core=root/'core',offline=lambda:dict(tools=dict(path=[str(root)])))
+            for i,msg in enumerate((b'OBS3_INSTALLED_ONLY_GUARD_ACTIVE=cli\nOBS3_ACQUISITION_DENIED=download',b'OBS3_INSTALLED_ONLY_GUARD_ACTIVE=cli')):
+                ledger=root/str(i);ledger.mkdir()
+                def process(args,**kw):kw['stdout'].write(msg);return SimpleNamespace(returncode=0)
+                with self.assertRaisesRegex(ValueError,'guard evidence'):OfflineDriver(ctx,process).build('fcl_tx','a'*64,ledger)
     def test_actual_driver_fake_subprocess(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as d:
@@ -176,6 +198,6 @@ class OfflineDriverTests(unittest.TestCase):
             for f in (packages/'tool-esptoolpy/esptool.py',framework/'tools/gen_esp32part.py',framework/'tools/partitions/boot_app0.bin',packages/tool/'bin'/(prefix+'-nm'+exe),packages/tool/'bin'/(prefix+'-size'+exe)):f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'fixture')
             calls=[]
             def process(args,**kw):
-                calls.append((args,kw['env']));kw['stdout'].write(b'00000000 T mbedtls_ct_memcmp\n');return SimpleNamespace(returncode=0)
-            driver=OfflineDriver(ctx,process);self.assertEqual(driver.build('fcl_tx','a'*64,ledger),0);v=driver.collect('fcl_tx',ledger);self.assertTrue(v['ok']);self.assertEqual(len(v['artifacts']),6);self.assertEqual(len(v['logs']),7);self.assertEqual(calls[0][0][-4:],['run','-v','-e','fcl_tx']);self.assertEqual(calls[0][1]['OBS3_LEASE'],'a'*64);self.assertEqual(calls[0][1]['PATH'],str(root));self.assertEqual(calls[0][0][1:5],['-I','-B','-m','platformio']);self.assertTrue(all('upload' not in a for a,_ in calls));self.assertTrue(all('OBS3_LEASE' not in env for _,env in calls[1:]))
+                calls.append((args,kw['env']));kw['stdout'].write(b'OBS3_INSTALLED_ONLY_GUARD_ACTIVE=cli\nOBS3_INSTALLED_ONLY_GUARD_ACTIVE=scons\n00000000 T mbedtls_ct_memcmp\n');return SimpleNamespace(returncode=0)
+            driver=OfflineDriver(ctx,process);self.assertEqual(driver.build('fcl_tx','a'*64,ledger),0);v=driver.collect('fcl_tx',ledger);self.assertTrue(v['ok']);self.assertEqual(len(v['artifacts']),6);self.assertEqual(len(v['logs']),7);self.assertEqual(calls[0][0][-4:],['run','-v','-e','fcl_tx']);self.assertEqual(calls[0][1]['OBS3_LEASE'],'a'*64);self.assertEqual(calls[0][1]['PATH'],str(root));self.assertEqual(calls[0][0][1:4],['-I','-B','-X']);self.assertEqual(calls[0][0][6],'cli');self.assertTrue(all('upload' not in a for a,_ in calls));self.assertTrue(all('OBS3_LEASE' not in env for _,env in calls[1:]))
 if __name__=='__main__':unittest.main(verbosity=2)
