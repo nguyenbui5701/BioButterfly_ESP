@@ -13,6 +13,7 @@ COMMON = {'info','status','capture','end','dump','obs witness','obs witness end'
 COMMANDS = {'TX':COMMON|{'cal center','cal finish','begin','pause','resume'}, 'RX':COMMON|{'bench start','mock fault','mock restore','mock clear'}}
 SCHEMAS = {
  'FC_OBS_LOG':'boot high lost zero partial deferred',
+ 'FC_OBS_INGRESS':'boot received enqueued dropped drained pending saturated',
  'FC_OBS_BOOT':'role boot ms', 'FC_OBS_LOCAL':'boot id event ms phase session generation last_seq age mode reason enable flags requested effective',
  'FC_OBS_AUTH':'boot phase examined auth open_failed unexamined drop pending saturated', 'FC_OBS_KIND':'boot kind values',
  'FC_OBS_TICK':'boot calls max_us over reversal terminal kinds', 'FC_OBS_REJECT':'boot id arrival decision_ms phase kind reason prefix',
@@ -105,6 +106,8 @@ def parse(line,role):
     elif tag in ('FC_TX_STATE','FC_RX_STATE'):need(tag=='FC_'+role+'_STATE','wire state role');d=state(d)
     elif tag=='FC_OBS_LOG':
         d.update({k:uint(d[k],(1<<64)-1) for k in ('high','lost','zero','partial','deferred')});need(d['high']<=16 and not d['lost'],'logger loss')
+    elif tag=='FC_OBS_INGRESS':
+        d.update({k:uint(d[k],(1<<64)-1) for k in ('received','enqueued','dropped','drained','pending','saturated')});need(not d['saturated'] and not d['dropped'] and d['received']==d['enqueued']+d['dropped'] and d['enqueued']==d['drained']+d['pending'] and d['pending']<=32,'ingress conservation/overflow')
     elif tag=='FC_OBS_TICK':
         need(role=='RX','tick role');d.update({k:uint(d[k],(1<<64)-1) for k in ('calls','max_us','over','reversal','terminal')});d['kinds']=tuple(uint(v,(1<<64)-1,16) for v in d['kinds'].split(','));need(len(d['kinds'])==7 and sum(d['kinds'])==d['calls'],'actual call accounting')
         need(d['max_us']<=10000 and not d['over'] and not d['reversal'] and not d['terminal'],'service deadline')
@@ -274,15 +277,20 @@ def index_archive_v2(streams,journal,builds,complete=False):
                 q=r,tag;need(d['id']>last_ids.get(q,0),'duplicate/reverse witness');last_ids[q]=d['id']
             if tag=='FC_BEGIN' or (tag=='FC_OBS_LOCAL' and (d['phase']!=0 or d['session'])) or (tag=='FC_TX_STATE' and d['known']) or (tag=='FC_STATUS' and d['phase']!=0):
                 safe.pop(r,None);local_end.pop(r,None)
-            if tag in ('FC_OBS_AUTH','FC_OBS_KIND','FC_OBS_TICK','FC_OBS_EMIT_STATUS','FC_OBS_LOG'):
+            if tag in ('FC_OBS_AUTH','FC_OBS_KIND','FC_OBS_TICK','FC_OBS_EMIT_STATUS','FC_OBS_LOG','FC_OBS_INGRESS'):
                 need(outstanding.get(r)=='status','unmatched diagnostic status');parts=status_parts[r];key=(tag,d.get('kind',0));need(key not in parts,'duplicate status part');parts[key]=d
             if tag=='FC_STATUS':
                 need(outstanding.get(r)=='status','unmatched status');parts=status_parts.pop(r)
-                req={('FC_OBS_AUTH',0),('FC_OBS_EMIT_STATUS',0)}|{('FC_OBS_KIND',j) for j in range(1,7)}|({('FC_OBS_TICK',0)} if r=='RX' else set());need(set(parts) in (req,req|{('FC_OBS_LOG',0)}),'incomplete diagnostic status')
+                req={('FC_OBS_AUTH',0),('FC_OBS_EMIT_STATUS',0)}|{('FC_OBS_KIND',j) for j in range(1,7)}|({('FC_OBS_TICK',0)} if r=='RX' else set());need(set(parts) in (req,req|{('FC_OBS_LOG',0)},req|{('FC_OBS_LOG',0),('FC_OBS_INGRESS',0)}),'incomplete diagnostic status')
                 a=parts['FC_OBS_AUTH',0];vals=tuple(v for j in range(1,7) for v in parts['FC_OBS_KIND',j]['values']);need(sum(vals)==a['auth'] and a['phase']==d['phase'],'terminal outcome conservation')
+                ingress=parts.get(('FC_OBS_INGRESS',0));previous=status_high.get((r,'ingress'))
+                if ingress is not None:
+                    need(ingress['drained']==a['examined']+a['unexamined'],'independent drained/auth conservation')
+                    iv=tuple(ingress[k] for k in ('received','enqueued','dropped','drained'));need(previous is None or all(x<=y for x,y in zip(previous,iv)),'ingress counter reversal');status_high[r,'ingress']=iv
+                else:need(previous is None,'ingress evidence removed')
                 epart=parts['FC_OBS_EMIT_STATUS',0];tpart=parts.get(('FC_OBS_TICK',0));counters=(a['examined'],a['auth'],a['open_failed'],a['unexamined'],*vals,epart['total'],*((tpart['calls'],tpart['max_us'],*tpart['kinds']) if tpart else ()))
-                old=status_high.get((r,'counters'));need(old is None or all(x<=y for x,y in zip(old,counters)),'boot counter reversal');status_high[r,'counters']=counters;item['diagnostics']=dict(auth=a,kind_values=vals,emit=epart,tick=tpart,log=parts.get(('FC_OBS_LOG',0)))
-                if safe.get(r,(False,False,False))[0] and d['phase']==0 and not d['pending'] and not epart['pending'] and not a['pending'] and not epart['stored']:safe[r]=(True,True,safe[r][2])
+                old=status_high.get((r,'counters'));need(old is None or all(x<=y for x,y in zip(old,counters)),'boot counter reversal');status_high[r,'counters']=counters;item['diagnostics']=dict(auth=a,kind_values=vals,emit=epart,tick=tpart,log=parts.get(('FC_OBS_LOG',0)),ingress=ingress)
+                if safe.get(r,(False,False,False))[0] and d['phase']==0 and not d['pending'] and not epart['pending'] and not a['pending'] and not epart['stored'] and (ingress is None or not ingress['pending']):safe[r]=(True,True,safe[r][2])
             if tag=='FC_OBS_LOCAL' and d['event']=='end':
                 need(outstanding.get(r)=='end','unsolicited local end');local_end[r]=item['journal_index']
             if tag=='FC_CAPTURE':safe[r]=(False,False,False)

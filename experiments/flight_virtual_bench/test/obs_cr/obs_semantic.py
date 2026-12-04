@@ -20,7 +20,7 @@ def one(lines,tag,role=None):
     v=rows(lines,tag,role);need(len(v)==1,'missing/duplicate '+tag);return v[0]
 
 def clean_status(x):
-    d=x['diagnostics'];need(d['log'] is not None and not d['log']['lost'],'new logger evidence required');return d
+    d=x['diagnostics'];need(d['log'] is not None and not d['log']['lost'],'new logger evidence required');need(d.get('ingress') is not None,'independent ingress evidence required');return d
 
 def local_safe(row):
     return row['enable']==0 and row['effective']==(0,0) and row['mode'] not in (2,3)
@@ -45,7 +45,7 @@ def formal(lines,phase):
         status=rows(lines,'FC_STATUS',role)
         pre=[x for x in status if x['journal_index']<start['journal_index']];post=[x for x in status if x['journal_index']>end['journal_index']]
         need(pre and post,'phase-local status brackets');b,a=pre[-1],post[-1];bd,ad=clean_status(b),clean_status(a)
-        need(b['boot']==a['boot']==start['boot'] and b['data']['phase']==3 and a['data']['phase']==0 and not a['data']['pending'] and not ad['auth']['pending'] and not ad['emit']['pending'] and not ad['emit']['stored'],'formal drain/identity')
+        need(b['boot']==a['boot']==start['boot'] and b['data']['phase']==3 and a['data']['phase']==0 and not a['data']['pending'] and not ad['auth']['pending'] and not ad['emit']['pending'] and not ad['emit']['stored'] and not ad['ingress']['pending'],'formal drain/identity')
         brackets.append((bd,ad))
         raw='\n'.join(x['line'] for x in lines if x['role']==role and x['direction']=='in' and not x['tag'].startswith('FC_OBS_') and x['tag']!='ROLE=')+'\n'
         streams.append(old.capture(raw.encode('ascii'),role))
@@ -109,6 +109,7 @@ def verify_through(archive,last):
     need(last in STAGES,'phase identity');out={};pairs=set();sessions=set()
     for phase in STAGES[:STAGES.index(last)+1]:
         lines=[x for x in archive['lines'] if x['stage']==phase];need(lines,'empty mandatory phase '+phase)
+        for status in rows(lines,'FC_STATUS'):clean_status(status)
         if phase=='admit':
             for role in ('TX','RX'):one(lines,'FC_OBS_BOOT',role)
             b=[x for x in rows(lines,'FC_OBS_LOCAL','RX') if x['data']['event']=='boot'];need(len(b)==1 and local_safe(b[0]['data']),'boot state');v={'status':'SEMANTIC_PASS'}

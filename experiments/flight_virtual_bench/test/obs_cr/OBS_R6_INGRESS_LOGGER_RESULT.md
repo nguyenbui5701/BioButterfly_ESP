@@ -1,0 +1,24 @@
+# OBS-R6 — integrated ingress accounting and sustained logger component qualification
+Parent f59b507093130c8659f4a298d1f9464c08f73f4f; existing CR/SA source GO, no build/device authority.
+- Inbox counts actual callbacks under existing lock (received/enqueued/dropped/drained/pending), saturation fail closed; independent conservation and examined + unexamined, auth/open_failed, per-kind terminal counters checked after drained batches and at status. No crypto or logger in callbacks. RX/TX stop ordinary admission once target halted; TX rechecks during a batch, RX keeps safe fault service without hidden expire/end after terminal. Terminal end refused. No change to wire, frozen codec/kernel or fc_session.cpp decisions.
+- Logger retains 16x320 and max64-byte pump. Status group 12 RX / 11 TX with four spare records; atomic periodic live group (3 RX / 2 TX) with five spare. Status moved after live/critical work and before deferred trace/witness pump. Low-priority group deferral counted, not silent loss; overflow remains terminal. These reserves are not proof of arbitrary burst capacity or real ESP timing.
+- New FC_OBS_INGRESS status record; host reconciles independent ingress and auth totals, monotonic boot counters, rejects drop/saturation, missing strict evidence and unsafe drain. Historical parser-only legacy fixtures can still parse but cannot qualify a full archive without new evidence.
+Actual local native component commands, GCC Debian 14.2.0:
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -Iinclude test/test_obs_r6.cpp -o r6test && ./r6test -> exit 0
+OBS_R6_WIDE_PASS status=10 live=100 safety=200 high=13 bytes=162180
+OBS_R6_COMPONENT_PASS ingress conservation, saturation, status=20 live=100 safety=200 service=20000 zero=1200 partial=933 deferred=1991 high=13
+Two 20s deterministic host schedules, writer stalls60ms, 11 bytes/ms and periodic partial writes. Exact byte equality; near-max 319-byte records at 2s status cadence. Overflow, saturation, corrupt diagnostic counts and pending/drain mismatch tested. Actual Inbox template and AuthDiagnostics, Logger, ServiceClock used; auth classifications are driven directly in the fixture, not through linked Rx/Tx open() paths. ServiceClock uses synthetic clock, not target latency. 
+Existing affected logger fixture recompiled with same flags -> exit0, PASS atomic group, zero/partial, wrap, rollback and overflow/invalid writer.
+Frozen dependency headers verified before local compile: fc_link.h def6794c76d8c20c5950b10a34b75198e22d6c8e, gp_protocol.h 5790b6d8ac7d491854e6dde23ba9ff3189390db1, fc_safety.h a2631d2bf22db4d39238dbc90cd8b9290156fc42, obs_auth.h d23e2d9297a38a9e439d5b3bfba5707ff66841db, obs_service.h d36f1fc5e8ae43929a70afccca59f420569b5c9e.
+Actual Python 3.13.5 host: continuous campaign 14/14 (11 retained plus missing ingress, dropped and rehashed independent-drained mismatch), affected regressions 52/52; total66/66 exit0. Frozen i3_verify.py exact b6adfc1bd955c629068bf572100ac3ea3154c811. 
+Logs SHA256 final wide 9bec6132fb394129875d6663f4785ef953c0e7bed26a4ca5fb5be2a3d5777645; original component 1c69cd21b8326003b1c44c8e04bd0a97160f3e70acee9ac537d236a6fb8dd779; affected logger 335f4e57c12587eaebb7f3f3b5af1719e82148194bb9eeb4467ac0ac47cc628c; campaign 8a03601719d27493255da7a9b2ec6d6048c0309d22a155caa09aac22ceec1b7d; regression 5f6bdd2a43293ada2efa235b9e59d129b42d7d4020f09c92b39c11d9a434b464. Original logs retained locally, this is summary.
+Git blobs:
+da2a02549b517152159bdde30a3fcf9bebb247f2 experiments/flight_virtual_bench/src/target.cpp (source-only; NOT compiled)
+1499cbd8c3bf9805e4781160a85787a4e99f91e6 experiments/flight_virtual_bench/include/obs_ingress.h
+d8cef2bcb1b510ffefec885d1567d68b3f5a24df experiments/flight_virtual_bench/include/obs_logger.h
+206d5dd397bc5ce9c1ea313f22227520c995613a experiments/flight_virtual_bench/include/fc_session.h
+b3805a419c815380df9090b9d1825fc0d2d02d53 experiments/flight_virtual_bench/test/obs_cr/test_obs_r6.cpp
+9dee02f582e83cdf2d033e869d1bdc43ffea2afb experiments/flight_virtual_bench/test/obs_cr/obs_runtime.py
+334bff384f2d969513deaf670dbf46831fc0a710 experiments/flight_virtual_bench/test/obs_cr/obs_semantic.py
+39d33e7ff6bdf730751a4f08d0b96ca657d04aa4 experiments/flight_virtual_bench/test/obs_cr/test_obs_campaign.py
+Open: actual linked adapter/Inbox diagnostic classification after header change, target wrapper source-only (no target build), worst-case real UART burst and critical-section/service timing, full D gate disposition, production build guard, final I2-F01/F02. DNS clone remains blocked; exact API headers/host files used. Prior Owner native 7894 assertions retained as evidence of parent adapter only, not claimed for new revision. No threshold/protocol changes, no full D promotion, no firmware build, COM, flash, resets, merge, keys or actuator. OBS3 HELD.

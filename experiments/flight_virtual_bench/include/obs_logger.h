@@ -12,9 +12,14 @@ struct LogQueue {
     unsigned head=0,count=0,offset=0,high=0;
     uint64_t lost=0,zero=0,partial=0,deferred=0;
     bool fault=false;
-    bool begin_group(unsigned n){
+    bool reserve(unsigned n,unsigned keep){
+        if(!n||n>capacity||keep>capacity-n){loss();return false;}
+        if(n+keep>capacity-count){bump(deferred);return false;}
+        return true;
+    }
+    bool begin_group(unsigned n,unsigned keep=0){
         if(group_||!n||n>capacity){loss();return false;}
-        if(n>capacity-count){bump(deferred);return false;}
+        if(!reserve(n,keep))return false;
         group_=n;checkpoint_=count;group_failed_=false;return true;
     }
     bool commit_group(){

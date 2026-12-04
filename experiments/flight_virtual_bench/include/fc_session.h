@@ -3,6 +3,7 @@
 #include "fc_safety.h"
 #include "obs_service.h"
 #include "obs_auth.h"
+#include "obs_ingress.h"
 #include <array>
 namespace fcl {
 constexpr uint32_t admission_ms=10000, handshake_ms=2000, state_ms=450, tick_ms=10, stop_ms=50;
@@ -13,13 +14,14 @@ struct Queued { Wire wire{}; Mac source{}; std::size_t length=0; uint32_t ms=0; 
 // Lock provides lock()/unlock(); the target supplies a FreeRTOS critical section.
 // All snapshot changes and enqueue timestamps are serialized by the same lock.
 template<class Lock> class Inbox {
-    Lock& lock_; Stamp published_{}; std::array<Queued,queue_max> data_{}; std::size_t count_=0; bool overflow_=false;
+    Lock& lock_; Stamp published_{}; std::array<Queued,queue_max> data_{}; std::size_t count_=0; bool overflow_=false; IngressLedger ingress_{};
     struct Guard { Lock& l; explicit Guard(Lock& a):l(a){l.lock();} ~Guard(){l.unlock();} };
 public:
     explicit Inbox(Lock& l):lock_(l){}
     void publish(Stamp s){Guard g(lock_);published_=s;}
-    template<class Clock> bool push(const uint8_t* b,std::size_t n,const Mac& source,Clock clock){Guard g(lock_);if(count_==queue_max){overflow_=true;return false;}Queued e;e.length=b?n:0;e.source=source;e.ms=clock();e.stamp=published_;if(b&&n==96)for(unsigned j=0;j<96;++j)e.wire[j]=b[j];data_[count_++]=e;return true;}
-    std::size_t drain(std::array<Queued,queue_max>& out,bool& fault){Guard g(lock_);auto n=count_;for(std::size_t j=0;j<n;++j)out[j]=data_[j];count_=0;fault=overflow_;return n;}
+    template<class Clock> bool push(const uint8_t* b,std::size_t n,const Mac& source,Clock clock){Guard g(lock_);ingress_.arrival(count_<queue_max);if(count_==queue_max){overflow_=true;return false;}Queued e;e.length=b?n:0;e.source=source;e.ms=clock();e.stamp=published_;if(b&&n==96)for(unsigned j=0;j<96;++j)e.wire[j]=b[j];data_[count_++]=e;return true;}
+    std::size_t drain(std::array<Queued,queue_max>& out,bool& fault){Guard g(lock_);auto n=count_;for(std::size_t j=0;j<n;++j)out[j]=data_[j];count_=0;ingress_.drain(n);fault=overflow_||ingress_.saturated;return n;}
+    IngressLedger ingress(std::size_t& pending){Guard g(lock_);pending=count_;return ingress_;}
 };
 enum class Phase { closed,hello,confirm,ready };
 // Local-only deadline check for a queued handshake response.

@@ -46,7 +46,7 @@ class Campaign:
         t=self.ms('RX');self.raw('RX',f'FC_TRANSITION ms={t} safe_ms={t} session={self.sid:08X} gen={self.gen} mode={mode} reason={reason} last_seq={self.last} age={age}',self.state('RX',mode,reason,self.last,age,req))
         if remote:self.raw('TX',self.state('TX',mode,reason,self.last,age,req))
     def status(self,r,phase,active=0):
-        b=self.boot[r];c=self.counts[r];total=sum(c);lines=[f'FC_OBS_LOG boot={b} high=11 lost=0 zero=0 partial=0 deferred=0']
+        b=self.boot[r];c=self.counts[r];total=sum(c);lines=[f'FC_OBS_LOG boot={b} high=12 lost=0 zero=0 partial=0 deferred=0',f'FC_OBS_INGRESS boot={b} received={total} enqueued={total} dropped=0 drained={total} pending=0 saturated=0']
         if r=='RX':
             calls=self.ms(r)+1;lines.append(f'FC_OBS_TICK boot={b} calls={calls} max_us=1000 over=0 reversal=0 terminal=0 kinds={calls:x},0,0,0,0,0,0')
         lines.extend([f'FC_OBS_EMIT_STATUS boot={b} total={self.emit[r]} pending=0 stored=0 active={active} overflow=0',f'FC_OBS_AUTH boot={b} phase={phase} examined={total} auth={total} open_failed=0 unexamined=0 drop=0 pending=0 saturated=0'])
@@ -209,6 +209,15 @@ class Tests(unittest.TestCase):
                     last=i
             line=lines[last];p=line.index(b'prefix=')+7;w=bytearray.fromhex(line[p:].strip().decode());w[64]=1;lines[last]=line[:p]+w.hex().encode()+b'\n';return b''.join(lines)
         self.rejected('rx_live_reset','TX',b'FC_TRACE role=TX ',edit,'peer CONTROL emission absent')
+    def test_ingress_drop(self):
+        self.rejected('normal','RX',b'FC_OBS_INGRESS ',lambda b:b.replace(b'dropped=0',b'dropped=1',1),'ingress conservation/overflow')
+    def test_ingress_independent_drained(self):
+        def edit(raw):
+            import re
+            return re.sub(rb'(received|enqueued|drained)=([0-9]+)',lambda m:m[1]+b'='+str(int(m[2])+1).encode(),raw,count=3)
+        self.rejected('normal','RX',b'FC_OBS_INGRESS ',edit,'independent drained/auth conservation')
+    def test_missing_ingress(self):
+        self.rejected('normal','RX',b'FC_OBS_INGRESS ',lambda b:b''.join(x for x in b.splitlines(keepends=True) if not x.startswith(b'FC_OBS_INGRESS ')),'independent ingress evidence required')
     def test_unconsumed_script(self):
         f=FakeRunner(FakeTransport([('TX','info',[])]),BUILDS,strict=True)
         with self.assertRaisesRegex(ValueError,'unconsumed fake script'):f.finish()
