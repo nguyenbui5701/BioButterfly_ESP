@@ -119,7 +119,7 @@ def parse(line,role):
     elif tag=='FC_OBS_EMIT_STATUS':
         d.update({k:uint(d[k],(1<<64)-1) for k in ('total','pending','stored','active','overflow')});need(d['pending']<=1 and d['stored']<=64 and d['active']<=1 and not d['overflow'],'emission overflow')
     elif tag in ('FC_TX','FC_RX_INPUT'):
-        need(tag==('FC_TX' if role=='TX' else 'FC_RX_INPUT'),'input role');d['ms']=uint(d['ms']);d['valid']=uint(d['valid'],1);d['axes']=vec(d['axes'],4);d['buttons']=uint(d['buttons'],63,16);need(d['valid'] or (not any(d['axes']) and not d['buttons']),'invalid input output')
+        need(tag==('FC_TX' if role=='TX' else 'FC_RX_INPUT'),'input role');d['ms']=uint(d['ms']);d['valid']=uint(d['valid'],1);d['axes']=vec(d['axes'],4);d['buttons']=uint(d['buttons'],63,16);k='slot' if role=='TX' else 'last_seq';d[k]=uint(d[k],(1<<64)-1 if role=='TX' else MASK);need(d['valid'] or (not any(d['axes']) and not d['buttons']),'invalid input output')
     elif tag=='FC_STATUS':
         d.update({k:uint(v,(1<<64)-1) for k,v in d.items() if k!='role'});need(d['phase']<=3 and d['max_loop']<=10 and not d['fault'] and not d['trace_overflow'] and d['pending']<=1 and d['mac_ok']<=d['sent'],'legacy status')
     elif tag in ('FC_TRACE_BEGIN','FC_TRACE_END'):need(uint(d['count'],512)<=512 and uint(d['overflow'])==0,'trace bound')
@@ -137,12 +137,20 @@ def parse(line,role):
 
 class Monitor:
     """Independent local RX authority, TX remote STATE and actual input freshness."""
-    def __init__(self):self.boots={};self.rows={};self.clocks={};self.high={}
+    def __init__(self):self.boots={};self.rows={};self.clocks={};self.high={};self.binding={};self.watermarks={}
     def boot(self,role,identity):
         self.boots[role]=identity
-        for store in (self.rows,self.clocks,self.high):
+        self.binding.pop(role,None)
+        for store in (self.rows,self.clocks,self.high,self.watermarks):
             for k in list(store):
                 if k[0]==role:store.pop(k)
+    def lifecycle(self,role,tag):
+        if tag not in ('FC_BEGIN','FC_END'):return
+        self.binding.pop(role,None)
+        # Preserve boot clock and local event-ID high water across sessions.
+        for store in (self.rows,self.watermarks):
+            for k in list(store):
+                if k[0]==role and not (tag=='FC_END' and k[1]=='FC_OBS_LOCAL' and k in self.rows and self.rows[k][0].get('event')=='end'):store.pop(k)
     def feed(self,role,tag,row,host_ns):
         if tag not in ('FC_OBS_LOCAL','FC_TX_STATE','FC_RX_STATE','FC_TX','FC_RX_INPUT'):return
         need(role in self.boots and row.get('boot',self.boots[role])==self.boots[role],'monitor boot')
@@ -150,9 +158,11 @@ class Monitor:
         if old:
             need(host_ns>=old[1],'monitor host clock');dt=elapsed(row['ms'],old[0]);
             if not dt and tag!='FC_OBS_LOCAL':return
-        if 'mode' in row and row.get('known') and row.get('session') and key in self.rows:
-            prev=self.rows[key][0]
-            if prev.get('known') and prev.get('session')==row['session']:need(row['generation']>=prev['generation'] and row['last_seq']>=prev['last_seq'],'state rollback')
+        if 'mode' in row and row.get('known') and row.get('session'):
+            sid=row['session'];need(self.binding.get(role,sid)==sid,'unexpected monitor session');self.binding[role]=sid
+            prev=self.watermarks.get(key)
+            need(prev is None or (row['generation']>=prev[0] and row['last_seq']>=prev[1]),'state rollback')
+            self.watermarks[key]=(row['generation'],row['last_seq'])
         if tag=='FC_OBS_LOCAL':
             prior=self.high.get(key);need(prior is None or row['id']>prior,'local event order');self.high[key]=row['id']
         anchor=old[1] if old and row['ms']==old[0] else host_ns
@@ -168,7 +178,10 @@ class Monitor:
             r=self.view(role,tag,host_ns)
             if r is None:lines.append(label+' UNKNOWN (not observed zero)')
             elif 'mode' in r:lines.append(f"{label} {MODES[r['mode']]} reason={r['reason']} boot={self.boots[role]} session={r['session']:08x} generation={r['generation']} age={r['age']} requested={r['requested']} effective={r['effective']} enable={r['enable']} flags={r['flags']}")
-            else:lines.append(f"{label} axes={r['axes']} buttons={r['buttons']:02x}")
+            else:
+                axes=' '.join(f'{k}={v:+5}' for k,v in zip(('LX','LY','RX','RY'),r['axes']))
+                buttons=' '.join(k+('=ON' if r['buttons']&(1<<i) else '=OFF') for i,k in enumerate(('B1','B2','B3','B4','LSW','RSW')))
+                lines.append(f'{label} {axes} | {buttons} | '+(f"slot={r['slot']}" if role=='TX' else f"accepted_seq={r['last_seq']}"))
         return '\n'.join(lines)
 
 def passive_outcome(rejects, emissions, accepted, old_pair, reset_role, boot):
@@ -256,7 +269,7 @@ def index_archive_v2(streams,journal,builds,complete=False):
                         if key[0]==r:z.pop(key)
                 append(r,'in',off,start[k],last,i,line,tag,d);continue
             need(r in boot and r not in reset_pending and d.get('boot',boot[r])==boot[r],'raw boot binding')
-            item=append(r,'in',off,start[k],last,i,line,tag,d);monitor.feed(r,tag,d,last)
+            item=append(r,'in',off,start[k],last,i,line,tag,d);monitor.lifecycle(r,tag);monitor.feed(r,tag,d,last)
             if tag in ('FC_OBS_REJECT','FC_OBS_EMIT'):
                 q=r,tag;need(d['id']>last_ids.get(q,0),'duplicate/reverse witness');last_ids[q]=d['id']
             if tag=='FC_BEGIN' or (tag=='FC_OBS_LOCAL' and (d['phase']!=0 or d['session'])) or (tag=='FC_TX_STATE' and d['known']) or (tag=='FC_STATUS' and d['phase']!=0):

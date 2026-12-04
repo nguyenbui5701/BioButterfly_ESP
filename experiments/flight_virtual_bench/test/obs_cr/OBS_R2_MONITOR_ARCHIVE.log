@@ -1,0 +1,12 @@
+# Host monitor/archive focused delta
+Parent c786fbd627913bced3cdf687c6abb4635b28c0e6. Owner native focused PASS at parent retained, no native source change.
+Actual local Python commands (no device, no target build):
+python -B test_obs_runtime.py -> 11/11 PASS exit 0
+python -B test_obs_r1_runtime.py -> 7/7 PASS exit 0
+python -B test_obs_monitor_archive.py -> 8/8 PASS exit 0
+New fixtures: actual end zero retained; mutated archive/wrong build; new binding invalidates own role; explicit axis/button rendering; incomplete archive HOLD; unannounced session change rejected; terminal archive cannot qualify; UNKNOWN cannot clear watermark.
+Exact tested blobs:
+77a07afd4175ffe79c56a3c844f8077d655fa97b experiments/flight_virtual_bench/test/obs_cr/obs_runtime.py
+fbcd6d9bcf225e8445e3ef590813079f7d09c6a7 experiments/flight_virtual_bench/test/obs_cr/obs_reopen.py
+30088e761dfc7ab4caca4e71b043624df463d6fd experiments/flight_virtual_bench/test/obs_cr/test_obs_monitor_archive.py
+Full positive continuous fake campaign and exact formal/ordered gesture qualification NOT_RUN. No full D-gate promotion. OBS3/I2/I3 HELD.
