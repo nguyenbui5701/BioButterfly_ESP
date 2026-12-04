@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 from obs_runtime import STAGES, RESETS, need, prefix, elapsed, MASK
 from obs_witness import verify_witness
+from obs_order import verify_slots, verify_order
 
 FORMAL=('normal','stop_timeout','mock_fault','tx_rebind','rx_rebind')
 
@@ -38,8 +39,7 @@ def formal(lines,phase):
         streams.append(old.capture(raw.encode('ascii'),role))
     tx,rx=streams;v=old.reconcile(tx,rx,phase=='normal');g=old.gestures(rx,v)
     # All scheduled slots, including pre-capture boundary gap, remain in denominator.
-    total=tx['after']['scheduled']-tx['before']['scheduled'];need(total>=v['slots']>0,'all slot denominator')
-    if phase=='normal':need(v['exact_R']*100>=95*total,'all-slot match ratio')
+    total=verify_slots(tx,v,phase=='normal')
     b,a=brackets[1];counts=[y-x for x,y in zip(b['kind_values'],a['kind_values'])];need(all(x>=0 for x in counts),'phase counter reversal')
     # Strict trace reconciliation: any unobserved accepted frame is HOLD, not silently credited.
     need(counts[4*13]==sum(x['out']=='R' for x in rx['rows']) and counts[4*13+1]==sum(x['out']=='B' for x in rx['rows']),'phase-local accepted/STOP conservation')
@@ -47,20 +47,25 @@ def formal(lines,phase):
     need(len(ready)==len(ends)==1 and pre and all(local_safe(x['data']) for x in ready+ends+pre),'fresh actual lifecycle')
     need(ready[0]['data']['session']==v['session'] and ready[0]['journal_index']<one(lines,'FC_CAPTURE','RX')['journal_index'],'ready/session')
     need(g['ARM_gestures']>=1,'explicit ARM proof')
-    # Every entry to ARMED_IDLE from a safe state needs a trace-backed ARM transition.
-    armed=False;seen_active=False
-    for x in local:
-        d=x['data'];mode=d['mode']
-        if mode in (0,1,4,5):armed=False
-        elif mode==2 and d['reason']==4:armed=True
-        elif mode==3:need(armed,'motion without new ARM');seen_active=True
-    need(seen_active,'actual motion evidence')
+    rx_start=lines.index(one(lines,'FC_CAPTURE','RX'));rx_end=lines.index(one(lines,'FC_END','RX'))
+    captured=lines[rx_start+1:rx_end]
+    # End invalidation is logged before FC_END, but is outside the bound trace.
+    actual=[];closing=False
+    for x in rows(captured,'FC_OBS_LOCAL','RX'):
+        d=x['data']
+        if d['phase']==3 and d['session']==v['session']:
+            need(not closing,'local binding resumed after end');actual.append(d)
+        else:
+            need(d['phase']==0 and not d['session'] and local_safe(d) and d['event'] in ('transition','end'),'foreign local capture state');closing=True
+    markers=[m for m in rx['events'].get('FC_TRANSITION',[]) if m['session']==v['session']]
+    order=verify_order(actual,markers,v,phase,rx['events'])
+    need(order['ARM_gestures']==g['ARM_gestures'] and order['recovery_gestures']==g['recovery_gestures'],'gesture proof conservation')
     if phase=='stop_timeout':old.safety(tx,rx,v)
     if phase=='mock_fault':
         marks=[one(lines,k,'RX') for k in ('FC_MOCK_FAULT','FC_MOCK_RESTORED','FC_MOCK_CLEAR')];need(marks[0]['journal_index']<marks[1]['journal_index']<marks[2]['journal_index'],'mock order')
         need(any(x['data']['mode']==5 and local_safe(x['data']) for x in local) and any(x['data']['mode']==1 and x['data']['reason']==13 for x in local),'mock fault/clear actual state')
         need(g['ARM_gestures']>=2,'mock rearm')
-    return dict(status='SEMANTIC_PASS',session=v['session'],pair=v['nonce_pair'],slots=total,exact_R=v['exact_R'],exact_B=v['exact_B'],gestures=g)
+    return dict(status='SEMANTIC_PASS',session=v['session'],pair=v['nonce_pair'],slots=total,exact_R=v['exact_R'],exact_B=v['exact_B'],gestures=g,actual_order=order)
 
 def challenge(lines,phase,resets):
     role=RESETS[phase];peer='RX' if role=='TX' else 'TX';matches=[r for r in resets if r['stage']==phase];need(len(matches)==1,'reset phase');r=matches[0]
