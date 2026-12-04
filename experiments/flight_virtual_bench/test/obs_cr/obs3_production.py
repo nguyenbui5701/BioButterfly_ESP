@@ -44,7 +44,8 @@ def exclusive(p,d):
 
 
 def command(args):
-    p=subprocess.run([str(a) for a in args],capture_output=True,text=True,timeout=30,check=False)
+    env=dict(os.environ,GIT_OPTIONAL_LOCKS='0',PYTHONDONTWRITEBYTECODE='1',PLATFORMIO_SETTING_ENABLE_TELEMETRY='no',PLATFORMIO_SETTING_CHECK_PLATFORMIO_INTERVAL='0')
+    p=subprocess.run([str(a) for a in args],capture_output=True,text=True,timeout=30,check=False,env=env)
     need(p.returncode==0,'read-only tool exit');return p.stdout
 
 
@@ -108,7 +109,7 @@ def array(data,name,n):
     v=[int(x.strip(),16 if x.strip().lower().startswith(b'0x') else 10) for x in t];need(all(0<=x<=255 for x in v),'private array range');return bytes(v)
 
 
-def collect_private(repo,prior,original,core):
+def collect_private(repo,prior,original,core,allow_unstaged=False):
     repo,prior,original=map(lambda p:Path(p).resolve(),(repo,prior,original));need(len({repo,prior,original})==3 and common(repo)==common(prior)==common(original),'historical worktree identity')
     need(git(prior,'rev-parse','HEAD')==BASE,'prior built HEAD');old=prior/E;root=repo/E;local=old/'evidence/local/I1_R2';receipt=read_json(local/'receipt.json');manifest=read_json(local/'manifest.json');ledger=read_json(common(repo)/'task004_private/I1_R2_ONE_USE.json')
     need(sha(local/'manifest.json')==MANIFEST_SHA and manifest['head']==receipt['head']==ledger['head']==BASE and manifest['status']=='DUAL_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED' and manifest['hardware_actions']==0,'prior artifact manifest')
@@ -116,12 +117,14 @@ def collect_private(repo,prior,original,core):
     need(receipt['admission_sha256']==sha(old/'evidence/r2/admission.json'),'prior admission')
     for role in ROLES:need((local/(role+'.consumed')).read_text().strip()==BASE,'prior role marker')
     need(set(receipt['private_hashes'])==set(PRIVATE),'prior private inventory')
+    present=[(root/p).exists() or (root/p).is_symlink() for p in PRIVATE];staged=all(present)
+    need(staged or (allow_unstaged and not any(present)),'candidate private staging incomplete')
     for p,h in receipt['private_hashes'].items():
-        for base in (old,root):
+        for base in ((old,root) if staged else (old,)):
             f=base/p;need(f.is_file() and not f.is_symlink() and sha(f)==h,'private identity')
         command(['git','-C',repo,'check-ignore','-q',E+p])
-    need((root/PRIVATE[0]).read_bytes()==(original/G/'include/local_config.h').read_bytes(),'historical TASK002 pair')
-    data=(root/PRIVATE[0]).read_bytes();keydata=(root/PRIVATE[1]).read_bytes();tx,rx,pmk,lmk=[array(data,k,n) for k,n in (('tx_mac',6),('rx_mac',6),('pmk',16),('lmk',16))];key=array(keydata,'fc_app_key',32)
+    need((old/PRIVATE[0]).read_bytes()==(original/G/'include/local_config.h').read_bytes(),'historical TASK002 pair')
+    data=(old/PRIVATE[0]).read_bytes();keydata=(old/PRIVATE[1]).read_bytes();tx,rx,pmk,lmk=[array(data,k,n) for k,n in (('tx_mac',6),('rx_mac',6),('pmk',16),('lmk',16))];key=array(keydata,'fc_app_key',32)
     need(tx!=rx and all(any(v) for v in (tx,rx,pmk,lmk,key)) and all(key[i:i+16] not in (pmk,lmk) for i in (0,16)),'private pair/key validity')
     boot=Path(core).resolve()/'packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin'
     for name,(size,h) in PRIOR_APPS.items():
@@ -130,7 +133,7 @@ def collect_private(repo,prior,original,core):
             p=boot if n=='boot_app0.bin' else d/n;need(p.is_file() and p.stat().st_size==x['bytes'] and sha(p)==x['sha256'],'prior artifact identity')
         need(files['firmware.bin']=={'bytes':size,'sha256':h},'prior accepted app identity')
     # These hashes stay inside the local context/receipt, never in console output.
-    return dict(private=receipt['private_hashes'],prior_receipt_sha256=sha(local/'receipt.json'),prior_manifest_sha256=sha(local/'manifest.json'),prior_ledger_sha256=sha(common(repo)/'task004_private/I1_R2_ONE_USE.json'),prior_sdk=receipt['sdk_symbol_preflight'])
+    return dict(candidate_private_staged=staged,private=receipt['private_hashes'],prior_receipt_sha256=sha(local/'receipt.json'),prior_manifest_sha256=sha(local/'manifest.json'),prior_ledger_sha256=sha(common(repo)/'task004_private/I1_R2_ONE_USE.json'),prior_sdk=receipt['sdk_symbol_preflight'])
 
 
 def collect_gates(repo,head,gatefile):
@@ -142,15 +145,24 @@ def collect_gates(repo,head,gatefile):
 
 
 class LocalContext:
-    def __init__(self,repo,head,prior,original,core,gatefile):
-        self.repo=Path(repo).resolve();self.head=head;self.prior=Path(prior).resolve();self.original=Path(original).resolve();self.core=Path(core).resolve();self.gatefile=Path(gatefile).resolve()
+    def __init__(self,repo,head,prior,original,core,gatefile=None):
+        self.repo=Path(repo).resolve();self.head=head;self.prior=Path(prior).resolve();self.original=Path(original).resolve();self.core=Path(core).resolve();self.gatefile=Path(gatefile).resolve() if gatefile is not None else None
         self.root=common(self.repo)/'task004_private'
-    def observe(self):
-        source=collect_source(self.repo,self.head);sdk=collect_sdk(self.core);private=collect_private(self.repo,self.prior,self.original,self.core);gates=collect_gates(self.repo,self.head,self.gatefile)
+    def inputs(self,allow_unstaged=False):
+        source=collect_source(self.repo,self.head);sdk=collect_sdk(self.core);private=collect_private(self.repo,self.prior,self.original,self.core,allow_unstaged=allow_unstaged)
         for role in ROLES:
             prior_sdk=private['prior_sdk'][role[4:]]
             need(prior_sdk['defined_external_c_symbol'] is True and all(sdk[role]['files'][k]['sha256']==prior_sdk[k+'_sha256'] for k in ('header','archive')),'prior SDK mismatch')
-        return dict(source=source,sdk=sdk,private=private,gates=gates)
+        return dict(source=source,sdk=sdk,private=private)
+    def observe(self):
+        need(self.gatefile is not None,'release gate evidence required');gates=collect_gates(self.repo,self.head,self.gatefile)
+        return dict(**self.inputs(),gates=gates)
+    def review(self):
+        # Read-only preflight is deliberately not an admission snapshot.
+        # Missing candidate private files are reported, never copied.
+        x=self.inputs(allow_unstaged=True);gates='NOT_SUPPLIED_RELEASE_HELD'
+        if self.gatefile is not None:collect_gates(self.repo,self.head,self.gatefile);gates='LOCALLY_VERIFIED_RELEASE_HELD'
+        return dict(schema='OBS3_READ_ONLY_REVIEW_V1',status='COLLECTOR_PASS_RELEASE_HELD',head=x['source']['head'],tree=x['source']['tree'],frozen=len(x['source']['frozen']),sdk_roles=list(ROLES),prior_artifacts='VERIFIED_12_OF_12',prior_private_identity='VERIFIED',candidate_private_staged=x['private']['candidate_private_staged'],gates=gates,target_builds=0,hardware_operations=0,receipt_issued=False)
     def settings(self):return dict(repo=str(self.repo),head=self.head,prior=str(self.prior),original=str(self.original),core=str(self.core),gatefile=str(self.gatefile))
 
 
@@ -231,14 +243,14 @@ def hook(role):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--head',required=True);p.add_argument('--prior',required=True);p.add_argument('--original',required=True);p.add_argument('--core',required=True);p.add_argument('--gates',required=True);p.add_argument('--receipt');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--head',required=True);p.add_argument('--prior',required=True);p.add_argument('--original',required=True);p.add_argument('--core',required=True);p.add_argument('--gates');p.add_argument('--receipt');a=p.parse_args()
     try:
         ctx=LocalContext(Path(__file__).resolve().parents[4],a.head,a.prior,a.original,a.core,a.gates)
         if a.receipt is None:
-            x=ctx.observe();print('OBS3_READ_ONLY_PREFLIGHT_PASS: source/frozen132/SDK/prior/private/gates verified locally; OBS3 HELD');return 2
+            print(json.dumps(ctx.review(),indent=2));return 2
         # A receipt is read from the canonical private root only; no release file
         # is generated here. No invocation is released under current source GO.
-        receipt=Path(a.receipt);need(not receipt.is_symlink() and receipt.resolve()==ctx.root/'OBS3_RECEIPT.json','canonical receipt path')
+        need(a.gates is not None,'release gate evidence required');receipt=Path(a.receipt);need(not receipt.is_symlink() and receipt.resolve()==ctx.root/'OBS3_RECEIPT.json','canonical receipt path')
         need(not (ctx.repo/E/'.pio').exists(),'candidate build namespace already exists')
         launch(ctx,read_json(receipt),OfflineDriver(ctx));return 0
     except (ValueError,KeyError,OSError,subprocess.SubprocessError,TypeError):

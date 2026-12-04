@@ -148,6 +148,21 @@ class CollectorTests(unittest.TestCase):
     def test_private_mutation_denied(self):
         self.put(self.repo/E/PRIVATE[1],b'mutated')
         with self.assertRaisesRegex(ValueError,'private identity'):collect_private(self.repo,self.prior,self.original,self.core)
+    def test_readonly_unstaged_private(self):
+        for p in PRIVATE:(self.repo/E/p).unlink()
+        v=collect_private(self.repo,self.prior,self.original,self.core,allow_unstaged=True);self.assertFalse(v['candidate_private_staged']);self.assertFalse(any((self.repo/E/p).exists() for p in PRIVATE))
+        with self.assertRaisesRegex(ValueError,'staging incomplete'):collect_private(self.repo,self.prior,self.original,self.core)
+    def test_partial_private_staging_denied(self):
+        (self.repo/E/PRIVATE[1]).unlink()
+        with self.assertRaisesRegex(ValueError,'staging incomplete'):collect_private(self.repo,self.prior,self.original,self.core,allow_unstaged=True)
+    def test_readonly_without_gate_manifest(self):
+        from unittest.mock import patch
+        import obs3_production as prod
+        r=read_json(self.local/'receipt.json');r['sdk_symbol_preflight']={k[4:]:dict(defined_external_c_symbol=True,header_sha256='a'*64,archive_sha256='b'*64) for k in ROLES};(self.local/'receipt.json').write_text(json.dumps(r))
+        sdk={k:dict(files=dict(header=dict(sha256='a'*64),archive=dict(sha256='b'*64))) for k in ROLES}
+        with patch.object(prod,'collect_sdk',return_value=sdk):
+            ctx=LocalContext(self.repo,self.head,self.prior,self.original,self.core);v=ctx.review();self.assertEqual(v['status'],'COLLECTOR_PASS_RELEASE_HELD');self.assertEqual(v['gates'],'NOT_SUPPLIED_RELEASE_HELD');self.assertEqual(v['frozen'],132);self.assertTrue(v['candidate_private_staged']);self.assertFalse(v['receipt_issued']);self.assertNotIn('private_hashes',json.dumps(v));self.assertFalse((ctx.root/NAMESPACE).exists())
+            with self.assertRaisesRegex(ValueError,'release gate evidence required'):ctx.observe()
     def test_prior_artifact_mutation_denied(self):
         self.put(self.prior/E/'.pio/build/fcl_rx/firmware.bin',b'mutated')
         with self.assertRaisesRegex(ValueError,'prior artifact identity'):collect_private(self.repo,self.prior,self.original,self.core)

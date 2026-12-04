@@ -9,7 +9,7 @@ def fixture(role):
     old='1111111111111111';pb='2222222222222222';new='3333333333333333'
     lines=[]
     def add(tag,who,boot,i,data,**kw):
-        x=dict(direction='in',tag=tag,role=who,boot=boot,journal_index=i,data=data,**kw);lines.append(x);return x
+        x=dict(direction='in',tag=tag,role=who,boot=boot,journal_index=i,start=i*1000,data=data,**kw);lines.append(x);return x
     def status(who,boot,i,phase,total=0,rejected=0):
         counts=[0]*78;counts[(kind-1)*13+2]=rejected
         return add('FC_STATUS',who,boot,i,dict(phase=phase,pending=0),diagnostics=dict(log=dict(lost=0),auth=dict(pending=0,auth=rejected),emit=dict(total=total,pending=0,stored=0,active=0),kind_values=counts))
@@ -57,6 +57,15 @@ class Tests(unittest.TestCase):
     def test_peer_end_before_reset_stop(self):
         l,r,b,role=fixture('RX');next(x for x in l if x['tag']=='FC_END')['journal_index']=5
         with self.assertRaisesRegex(ValueError,'witness lifecycle'):verify_witness(l,r,b,role)
+    def test_coalesced_same_role_lines(self):
+        l,r,b,role=fixture('RX')
+        for x in l:
+            if x['journal_index']==5:x['journal_index']=4
+            if x['journal_index']==9:x['journal_index']=8
+        self.assertEqual(verify_witness(l,r,b,role)['qualifying'],1)
+    def test_reverse_same_chunk_order_inconclusive(self):
+        l,r,b,role=fixture('RX');x=next(x for x in l if x['journal_index']==9);x.update(journal_index=8,start=7999)
+        self.assertEqual(verify_witness(l,r,b,role)['status'],'INCONCLUSIVE')
     def test_zero_exposure_inconclusive(self):
         l,r,b,role=fixture('TX');l[:]=[x for x in l if x['journal_index']!=10];d=next(x for x in l if x['journal_index']==11)['diagnostics'];d['auth']['auth']=0;d['kind_values']=[0]*78;self.assertEqual(verify_witness(l,r,b,role)['status'],'INCONCLUSIVE')
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -70,21 +70,7 @@ class OperatorEngine:
     def check(self,complete=False,now=None):
         if complete or self.cached_n!=len(self.events):
             self.cached=index_archive_v2(self.streams,self.events,self.builds,complete);self.cached_n=len(self.events)
-        result=self.cached;result['transport']=audit(self.events,result['lines'],self.bound,self.expected_keys,complete,now=now)
-        # Additional host upper ceilings, never substitutes for local safety ms.
-        if self.phase_name in STAGES[2:9]:
-            lines=[x for x in result['lines'] if x['stage']==self.phase_name];t=self.last_ns if now is None else now
-            starts=[x for x in lines if x['tag']=='COMMAND' and x['data']['command']=='bench start'];begins=[x for x in lines if x['tag']=='COMMAND' and x['data']['command']=='begin'];ready=[x for x in lines if x['tag']=='FC_OBS_LOCAL' and x['data']['event']=='ready']
-            if starts:need((ready[0]['host_ns'] if ready else t)-starts[0]['host_ns']<=10*NS,'admission timeout')
-            if begins:need((ready[0]['host_ns'] if ready else t)-begins[0]['host_ns']<=2*NS,'handshake timeout')
-            caps=[x for x in lines if x['tag']=='FC_CAPTURE'];ends=[x for x in lines if x['tag']=='FC_END'];resets=[x for x in result['resets'] if x['stage']==self.phase_name]
-            if caps:
-                # Reset-side volatile capture intentionally ends at reset notice;
-                # retained peer remains bounded until its actual end.
-                limit=(23 if self.phase_name=='stop_timeout' else 25.5)*NS
-                for cap in caps:
-                    terminal=[x['host_ns'] for x in ends if x['role']==cap['role']]+[x['host_ns'] for x in resets if x['role']==cap['role']]
-                    need((terminal[0] if terminal else t)-cap['host_ns']<=limit,'capture host timeout')
+        result=self.cached;result['transport']=audit(self.events,result['lines'],self.bound,self.expected_keys,complete,now=now,operator=True)
         return result
     def event(self,role,kind,observed=None,**kw):
         need(not self.stopped and len(self.events)<MAX_EVENTS,'terminal/event bound');t=self.now();e=dict(index=len(self.events),host_ns=t,role=role,kind=kind,**kw);self.events.append(e);self.bound.append(observed);return self.check(now=t)
@@ -97,12 +83,12 @@ class OperatorEngine:
         self.phase_name=name;return self.event('HOST','phase',phase=name)
     def open(self,role):
         need(not self.stopped and role not in self.opened,'already open or terminal');t=self.now();e=dict(index=len(self.events),host_ns=t,role=role,kind='open');o=dict(port=self.expected_keys[role],epoch=self.epoch[role]+1)
-        r=index_archive_v2(self.streams,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t)
+        r=index_archive_v2(self.streams,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t,operator=True)
         meta=self.backend.open(role,self.expected[role]);actual=identity(meta);need(actual==self.expected_keys[role],'open identity');self.epoch[role]+=1;self.opened[role]=actual;return self.event(role,'open',self.observed(role))
     def proposed_lifecycle(self,role,kind):
         # Validate safe close/live reset BEFORE the real backend/operator step.
         need(not self.stopped,'terminal operator');t=self.now();e=dict(index=len(self.events),host_ns=t,role=role,kind=kind);o=self.observed(role)
-        r=index_archive_v2(self.streams,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t);return o
+        r=index_archive_v2(self.streams,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t,operator=True);return o
     def close(self,role):
         o=self.proposed_lifecycle(role,'close');self.backend.close(role);self.opened.pop(role);return self.event(role,'close',o)
     def reset_notice(self,role):
@@ -132,16 +118,30 @@ class OperatorEngine:
     def until(self,predicate,ms):
         deadline=self.now()+ms*1_000_000
         while True:
-            result=self.poll()
+            result=self.poll();now=self.now();need(now<=deadline,'operator observation timeout')
             if predicate(result):return result
-            need(self.now()<deadline,'operator observation timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
+            need(now<deadline,'operator observation timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
     def wait_boot(self,role):
-        return self.until(lambda r:role in r['monitor'].boots and r['monitor'].boots[role] is not None,10000)
+        from obs_semantic import local_safe
+        def ready(r):
+            boot=r['monitor'].boots.get(role)
+            if boot is None:return False
+            return role=='TX' or any(x['role']=='RX' and x['boot']==boot and x['tag']=='FC_OBS_LOCAL' and x['data']['event']=='boot' and local_safe(x['data']) for x in r['lines'])
+        return self.until(ready,10000)
     def wait_ready(self):
         def ready(r):
             m=r['monitor'];rx=m.view('RX','FC_OBS_LOCAL',self.now());tx=m.view('TX','FC_TX_STATE',self.now())
             return rx and tx and rx['phase']==3 and rx['mode']==tx['mode']==1 and rx['session']==tx['session']
         return self.until(ready,2000)
+    def wait_peer_witness(self,peer):
+        need(self.phase_name in RESETS and peer!=RESETS[self.phase_name] and peer in ROLES,'witness role')
+        from obs_anchors import order
+        def ready(r):
+            lines=[x for x in r['lines'] if x['stage']==self.phase_name and x['role']==peer]
+            starts=[x for x in lines if x['tag']=='FC_OBS_WITNESS_START'];m=r['monitor'];rx=m.view('RX','FC_OBS_LOCAL',self.now());tx=m.view('TX','FC_TX_STATE',self.now())
+            if len(starts)!=1 or not rx or not tx or rx['mode']!=3 or tx['mode']!=3 or rx['session']!=tx['session'] or rx['generation']!=tx['generation']:return False
+            return any(x['tag']=='FC_OBS_EMIT' and x['boot']==starts[0]['boot'] and order(x)>order(starts[0]) and x['data']['session']==rx['session'] and x['data']['generation']==rx['generation'] for x in lines)
+        return self.until(ready,1000)
     def wait_capture_min(self,ms):
         r=self.check();v=[x for x in r['lines'] if x['stage']==self.phase_name and x['role']=='TX' and x['tag']=='FC_CAPTURE'];need(len(v)==1 and type(ms) is int and 10000<=ms<=15000,'capture pacing');return self.wait_until(max(self.now(),v[0]['host_ns']+ms*1_000_000))
     def wait_ms(self,ms):
@@ -150,7 +150,7 @@ class OperatorEngine:
         # Admission check on hypothetical complete command before sending any
         # bytes. Actual evidence is recorded only for bytes really written.
         need(not self.stopped and role in self.opened and cmd in ACK,'operator command');raw=(cmd+'\n').encode();k=role,'out';t=self.now();o=self.observed(role);e=dict(index=len(self.events),host_ns=t,role=role,kind='bytes',direction='out',offset=len(self.streams[k]),n=len(raw),sha256=sha(raw));ss=dict(self.streams);ss[k]+=raw
-        r=index_archive_v2(ss,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t)
+        r=index_archive_v2(ss,self.events+[e],self.builds);audit(self.events+[e],r['lines'],self.bound+[o],self.expected_keys,now=t,operator=True)
         deadline=t+COMMAND_SECONDS[cmd]*NS;offset=0
         while offset<len(raw):
             need(self.now()<=deadline,'write timeout');n=self.backend.write(role,raw[offset:]);need(type(n) is int and 0<=n<=len(raw)-offset,'write progress');self.now();need(self.now()<=deadline,'write timeout')
@@ -163,13 +163,13 @@ class OperatorEngine:
     def prompt(self,action,timeout_s):
         need(not self.stopped and type(timeout_s) is int and 0<timeout_s<=60,'operator prompt bound');deadline=self.now()+timeout_s*NS;self.note('operator_request',action=action,deadline_ns=deadline);self.operator.request(action)
         while True:
-            self.poll();answer=self.operator.poll(action)
+            self.poll();answer=self.operator.poll(action);now=self.now();need(now<=deadline,'operator timeout')
             if answer is not None:need(answer is True,'operator declined');self.note('operator_confirm',action=action);return
-            need(self.now()<deadline,'operator timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
+            need(now<deadline,'operator timeout');self.clock.wait_until(min(deadline,self.now()+POLL_NS))
     def execute(self,steps):
         # Steps are held operator plan, not a source of raw input. Only backend
         # reads generate evidence; no raw injection method in the plan API.
-        allowed={'phase':self.phase,'open':self.open,'close':self.close,'reset_notice':self.reset_notice,'reset_episode':self.reset_episode,'command':self.command,'wait_until':self.wait_until,'wait_ms':self.wait_ms,'wait_boot':self.wait_boot,'wait_ready':self.wait_ready,'wait_capture_min':self.wait_capture_min,'prompt':self.prompt}
+        allowed={'phase':self.phase,'open':self.open,'close':self.close,'reset_notice':self.reset_notice,'reset_episode':self.reset_episode,'command':self.command,'wait_until':self.wait_until,'wait_ms':self.wait_ms,'wait_boot':self.wait_boot,'wait_ready':self.wait_ready,'wait_peer_witness':self.wait_peer_witness,'wait_capture_min':self.wait_capture_min,'prompt':self.prompt}
         try:
             need(not self.stopped,'terminal operator')
             for method,*args in steps:need(method in allowed,'operator plan action');allowed[method](*args)
@@ -207,11 +207,11 @@ def reopen_operator(folder,builds,expected_ports,complete=True):
     if not complete:
         need(raw['stopped'] and timeline['events'] and timeline['events'][-1]['kind']=='terminal','not terminal evidence');return dict(status='TERMINAL_ARCHIVE_INTEGRITY',hardware_acceptance=False,reason=timeline['events'][-1]['reason'])
     need(not raw['stopped'] and pending is None and timeline['events'] and timeline['events'][-1]['kind']=='finish' and count==len(events),'terminal/incomplete operator archive')
-    result=reopen(root/'raw',builds);keys={r:identity(v) for r,v in expected_ports.items()};result['transport']=audit(events,result['lines'],m['observations'],keys,True,now=last)
-    # Recheck actual poll deadlines against the prefix observed at that poll.
-    for e in timeline['events']:
-        if e['kind']=='poll':
-            n=e['event_count'];audit(events[:n],[x for x in result['lines'] if x['journal_index']<n],m['observations'][:n],keys,now=e['host_ns'])
+    result=reopen(root/'raw',builds);keys={r:identity(v) for r,v in expected_ports.items()}
+    # Merge polls with journal prefixes in a single traversal. The same
+    # deadline state machine sees each raw event and each archived poll.
+    polls=[(e['event_count'],e['host_ns']) for e in timeline['events'] if e['kind']=='poll']
+    result['transport']=audit(events,result['lines'],m['observations'],keys,True,now=last,polls=polls,operator=True)
     return result
 
 
@@ -257,7 +257,7 @@ def held_plan(reset_modes):
         elif phase=='mock_fault':
             prompt('ARM_MOTION',5);cmd('RX','mock fault');prompt('MOCK_NEUTRAL',2);cmd('RX','mock restore');add('wait_ms',600);cmd('RX','mock clear');prompt('REARM_MOTION',5);end_both()
         elif phase in RESETS:
-            r=RESETS[phase];peer='RX' if r=='TX' else 'TX';prompt('ARM_MOTION',5);cmd(peer,'status');cmd(peer,'obs witness');add('reset_episode',r,reset_modes[r],5);add('wait_boot',r);add('wait_ms',600);cmd(r,'status');cmd(peer,'obs witness end');cmd(peer,'end');cmd(peer,'status');cmd(peer,'dump')
+            r=RESETS[phase];peer='RX' if r=='TX' else 'TX';prompt('ARM_MOTION',5);cmd(peer,'status');cmd(peer,'obs witness');add('wait_peer_witness',peer);add('reset_episode',r,reset_modes[r],5);add('wait_boot',r);add('wait_ms',600);cmd(r,'status');cmd(peer,'obs witness end');cmd(peer,'end');cmd(peer,'status');cmd(peer,'dump')
         else:prompt('ARM_MOTION',5);end_both()
     add('phase','final');end_both()
     for r in ROLES:add('close',r)

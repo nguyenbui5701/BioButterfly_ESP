@@ -31,6 +31,7 @@ HOST_PATHS=tuple(sorted(E+'test/obs_cr/'+p for p in (
     'qualify_obs_r1.py','obs_r1_native.inc','test_obs_logger.cpp',
     'obs_anchors.py','test_obs_capture.cpp','obs3_production.py','test_obs3_production.py',
     'obs_operator.py','test_obs_operator.py','test_obs_capture_emitted.py','OBS_B123_CAPTURE_LINKED.log',
+    'test_obs_held_plan.py','test_obs_capture_load.cpp',
 )))+(E+'test/i2/i3_verify.py',E+'test/test_session.cpp')
 
 
