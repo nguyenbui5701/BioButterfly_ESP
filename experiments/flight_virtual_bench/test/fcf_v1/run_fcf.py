@@ -9,12 +9,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 
 ROOT=Path(__file__).resolve().parents[2]
 REPO=ROOT.parents[1]
 BASELINE='ded169f05c45ddfba8af470239d025de0beb489e'
 TX_BASE='ae3fca660d1dcb165e7fa25c85c16bc69102da9f'
 PRIVATE=('include/local_config.h','include/fc_app_key.h')
+TESTED_HEAD='1615357df16b0ce2cf02aed098fefa289926225b'
+TESTED_TERMINAL='cff9bcb30e98c2edf76f4dc71a924e4067419d351f9f349a93d56a743ba2f10a'
+TESTED_LOG='34e9db25ae2efe1259d75921e08d11c8ffa9b30eb3af4f6b72ed2981fc4fc094'
+RUNNER_PATH='experiments/flight_virtual_bench/test/fcf_v1/run_fcf.py'
 
 
 def need(ok,reason):
@@ -54,6 +59,29 @@ def host_tests(log):
     with log.open('ab') as f:f.write(b'FCF_FOCUSED_HOST_PASS\n')
 
 
+def retain_host(base,head,log):
+    need(git(REPO,'rev-parse',head+'^')==TESTED_HEAD,'RETAINED_HOST_ANCESTRY')
+    need(git(REPO,'diff','--name-only',TESTED_HEAD,head).splitlines()==[RUNNER_PATH],'RETAINED_HOST_SOURCE_CHANGED')
+    need(not (ROOT/'.pio').exists(),'UNEXPECTED_PRIOR_BUILD')
+    need(not any((ROOT/n).exists() or (ROOT/n).is_symlink() for n in PRIVATE),'UNEXPECTED_PRIOR_PRIVATE_STAGE')
+    prior=base/('TASK004_FCF_V1_'+TESTED_HEAD[:12]);t=prior/'terminal.json';h=prior/'host.log'
+    need(t.is_file() and not t.is_symlink() and sha(t)==TESTED_TERMINAL,'RETAINED_TERMINAL_PIN')
+    v=read_json(t)
+    need(v==dict(head=TESTED_HEAD,host='PASS',builds={},status='STOP',flash='NOT_RUN',hardware='NOT_RUN',host_log=dict(bytes=255,sha256=TESTED_LOG),error_type='ValueError'),'RETAINED_TERMINAL_CONTRACT')
+    need(h.is_file() and not h.is_symlink() and info(h)==v['host_log'],'RETAINED_HOST_LOG_PIN')
+    raw=h.read_bytes()
+    need(raw.count(b'EXIT=0')==5 and raw.rstrip().endswith(b'FCF_FOCUSED_HOST_PASS'),'RETAINED_HOST_EXIT_MARKERS')
+    need(not any(p.name.startswith(('fcl_tx','fcl_rx')) for p in prior.iterdir()),'UNEXPECTED_PRIOR_ROLE_ACTIVITY')
+    with log.open('xb') as f:f.write(raw)
+    return dict(head=TESTED_HEAD,terminal_sha256=TESTED_TERMINAL,host_log_sha256=TESTED_LOG)
+
+def failure(exc):
+    # Only predicate labels from the admitted source; no private file content.
+    msg=str(exc)
+    known={'path alias','hardlink path alias','installed-only prerequisite missing','installed-only contract identity','installed-only policy required','offline policy evidence identity','installed-only probe evidence','offline tool environment changed','installed dependency integrity mismatch','installed dependency inventory inaccessible','installed dependency alias/type','installed dependency empty','unsupported installed PlatformIO resolver version (no update allowed)','global library input not admitted','git executable missing','PlatformIO distribution identity','PlatformIO module identity','PlatformIO package empty','Windows system root','pinned tool PATH directory','pinned tool missing','unsupported PlatformIO core override','unsupported Git environment override'}
+    safe=msg if msg in known or re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}',msg) or re.fullmatch(r'unsupported tool override [A-Z][A-Z0-9_]{0,63}',msg) or re.fullmatch(r'(unsupported installed PlatformIO resolver source|global board override|required installed dependency missing) [a-zA-Z0-9_./-]+',msg) else 'PRIVATE_DETAIL_WITHHELD'
+    return dict(type=type(exc).__name__,predicate=safe,frames=[dict(module=Path(x.filename).name,function=x.name,line=x.lineno) for x in traceback.extract_tb(exc.__traceback__) if Path(x.filename).name in ('run_fcf.py','obs3_offline.py','obs3_admission.py','obs3_preflight.py','run_obs3.py')][-10:])
+
 def local_inputs(base):
     old=base/('BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_'+BASELINE[:7])
     need(git(old,'rev-parse','HEAD')==BASELINE,'I2_RX_HEAD')
@@ -81,7 +109,7 @@ def local_inputs(base):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--base',default=r'D:\Vibecode\biobutterfly');p.add_argument('--expected-head',required=True);p.add_argument('--build',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--base',default=r'D:\Vibecode\biobutterfly');p.add_argument('--expected-head',required=True);p.add_argument('--build',action='store_true');p.add_argument('--resume-host-pass',action='store_true');a=p.parse_args()
     head=git(REPO,'rev-parse','HEAD');need(head==a.expected_head and not git(REPO,'status','--porcelain','--untracked-files=all'),'FCF_SOURCE_BINDING')
     subprocess.run(['git','-C',str(REPO),'merge-base','--is-ancestor',BASELINE,head],check=True,timeout=30)
     changed=git(REPO,'diff','--name-only',BASELINE,head).splitlines()
@@ -89,11 +117,20 @@ def main():
     need(not any(x.endswith(('fc_link.cpp','fc_crypto.cpp','fc_link.h')) or '/frozen_' in x for x in changed),'FROZEN_PROTOCOL_OR_KERNEL')
     base=Path(a.base).resolve();out=base/('TASK004_FCF_V1_'+head[:12]);out.mkdir(exist_ok=False)
     log=out/'host.log';report={'head':head,'host':'NOT_RUN','builds':{},'status':'STOP','flash':'NOT_RUN','hardware':'NOT_RUN'}
+    stage='HOST'
     try:
-        host_tests(log);report['host']='PASS';report['host_log']=info(log)
+        if a.resume_host_pass:report['retained_host']=retain_host(base,head,log)
+        else:host_tests(log)
+        report['host']='PASS';report['host_log']=info(log)
         if not a.build:report['status']='HOST_PASS_BUILD_NOT_RUN';return 0
+        stage='BUILD_ADMISSION'
+        # Same process-only normalization used by the accepted RX1 wrapper.
+        report['git_lfs_path_removed_process_only']='GIT_LFS_PATH' in os.environ
+        os.environ.pop('GIT_LFS_PATH',None);os.environ['GIT_OPTIONAL_LOCKS']='0'
+        need(all(k.upper()=='GIT_OPTIONAL_LOCKS' and v=='0' for k,v in os.environ.items() if k.upper().startswith('GIT_')),'unsupported Git environment override')
         core,pins,env=local_inputs(base)
         for role in ('fcl_tx','fcl_rx'):
+            stage=role+'_BUILD'
             lease=out/(role+'.lease.json')
             with lease.open('x') as f:json.dump({'schema':'FCF_V1_LOCAL_BUILD','state':'ACTIVE','role':role,'head':head,'repo':str(REPO),'host_log_sha256':sha(log),'private_hashes':pins},f)
             cache=out/(role+'_cache');cache.mkdir()
@@ -116,11 +153,11 @@ def main():
         report['status']='BUILDS_COMPLETE_PENDING_SA_ARTIFACT_REVIEW'
         return 0
     except BaseException as e:
-        report['error_type']=type(e).__name__
+        report['error_type']=type(e).__name__;report['stop_stage']=stage;report['failure']=failure(e)
         if report['host']!='PASS':report['host']='FAIL' if log.is_file() else 'BLOCKED'
         for role,v in report['builds'].items():
             if v['status']=='STARTED':v['status']='STOP'
-        print('STOP: '+type(e).__name__,flush=True)
+        print('STOP: '+stage+' / '+report['failure']['predicate'],flush=True)
         # Logs remain local; private values and paths are not printed.
         return 1
     finally:
