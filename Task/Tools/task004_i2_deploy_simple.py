@@ -446,138 +446,149 @@ def observe_rx_status(device,boot,serial,list_ports,op,parser,private,prior):
         if s.is_open:s.close()
     raise ValueError("RX_FC_STATUS_INCOMPLETE")
 
-# Exact stale boot-local suffix established by the previous 117-byte capture.
+# Exact safe stale suffix from the two stopped CDC captures. Never acceptance evidence.
 STALE_LOCAL_TAIL = (b"session=00000000 generation=0 last_seq=0 age=4294967295 "
                     b"mode=0 reason=0 enable=0 flags=1 requested=0,0 effective=0,0\n")
 
-def recover_rx_runtime(device,old_boot,serial,list_ports,op,parser,private):
-    # No RX write. Capture first, then one operator NORMAL reset.
-    def opened(m):
-        need({k:v for k,v in m.items() if k!="port"}=={k:v for k,v in device.items() if k!="port"},"RX_RECOVERY_USB_IDENTITY")
-        op.identity(m)
-        h=serial.Serial(port=None,baudrate=115200,timeout=0,write_timeout=1,exclusive=True)
-        h.dtr=False;h.rts=False;h.port=m["port"];h.open()
-        try:need(select_port(list_ports,m["port"],op)==m and not h.dtr and not h.rts,"RX_RECOVERY_OPEN_IDENTITY")
-        except BaseException:h.close();raise
-        return h
-    m=select_port(list_ports,device["port"],op);need(m==device,"RX_RECOVERY_USB_IDENTITY")
-    s=opened(m);buf=b"";total=0;reopens=0
-    banner=False;boot=None;local=None;parts={};status=None;sent=False;info_sent=False;info_seen=False
+def rx_command_runtime(device,serial,list_ports,op,parser,private):
+    # One stable normal-mode connection. No reset, re-open, ARM or flash.
+    s=serial.Serial(port=None,baudrate=115200,timeout=0,write_timeout=1,exclusive=True)
+    s.dtr=False;s.rts=False;s.port=device["port"]
+    buf=b"";total=0;stale=False;banner=False;boot=None;parts={};status=None
+    status_info=False;status_banner=False;end_sent=False;end_at=None
+    transition=None;marker=None;local=None;end_ack=None;end_info=False;end_banner=False
+    commands=[]
+    def bound():
+        need(select_port(list_ports,device["port"],op)==device and not s.dtr and not s.rts,"RX_COMMAND_DEVICE_CHANGED")
+    def send(cmd,label):
+        bound();data=cmd.encode("ascii")+b"\n"
+        need(s.write(data)==len(data),"RX_COMMAND_WRITE")
+        commands.append(cmd);write(private/("RX."+label+".json"),{"command":cmd,"bytes":len(data)})
+        progress("RX "+cmd+" sent ("+label+")")
+    def safe_local(d,event):
+        need(d["boot"]==boot and d["event"]==event and d["phase"]==d["session"]==d["last_seq"]==d["enable"]==0 and d["mode"]==1 and d["reason"]==2 and d["generation"]>0 and d["age"]==4294967295 and d["flags"]==1 and d["requested"]==d["effective"]==(0,0),"RX_COMMAND_UNSAFE_LOCAL")
+    def banner_prefix(b):
+        return (RX_BANNER+b"\n").startswith(b) or (RX_BANNER+b"\r\n").startswith(b)
     try:
-        with (private/"RX.pre_reset.raw").open("xb") as raw:
+        s.open();bound()
+        with (private/"RX.runtime.raw").open("xb") as raw:
+            # Classify known delayed startup suffix only, never flush/discard input.
             quiet=time.monotonic()+.5;limit=time.monotonic()+5
             while time.monotonic()<quiet:
-                need(time.monotonic()<limit and select_port(list_ports,m["port"],op)==m,"RX_PRE_RESET_NOT_QUIET")
-                b=s.read(8192)
+                need(time.monotonic()<limit,"RX_COMMAND_PRE_NOT_QUIET");bound();b=s.read(8192)
                 if b:
-                    raw.write(b);raw.flush();buf+=b;quiet=time.monotonic()+.5
-                    need(STALE_LOCAL_TAIL.startswith(buf),"RX_UNEXPECTED_PRE_RESET_BYTES")
+                    raw.write(b);raw.flush();total+=len(b);buf+=b;quiet=time.monotonic()+.5
+                    need(total<=MAX_RAW and STALE_LOCAL_TAIL.startswith(buf),"RX_COMMAND_UNEXPECTED_PRE_BYTES")
                 time.sleep(.01)
-            need(buf in (b"",STALE_LOCAL_TAIL),"RX_PRE_RESET_TAIL_INCOMPLETE")
-        stale_seen=bool(buf);buf=b""
-        with (private/"RX.runtime.raw").open("xb") as raw:
-            progress("NORMAL RESET RX ONCE NOW: release BOOT; press RESET once. Do not unplug.")
-            deadline=time.monotonic()+90;next_log=time.monotonic()+5;last_data=time.monotonic()
+            # A known partial suffix can itself be stalled; retain its bytes
+            # and let the first read-only commands stimulate completion.
+            if buf==STALE_LOCAL_TAIL:stale=True;buf=b""
+            # Adjacent read-only commands stimulate any final CDC banner packet.
+            # The complete exact banner MUST precede all status records.
+            send("info","initial_info");send("status","status_sent")
+            deadline=time.monotonic()+90;last_data=time.monotonic();next_log=last_data+5
             while time.monotonic()<deadline:
-                current=topology(list_ports,device)
-                if current!=m:
-                    if s is not None:s.close();s=None
-                    if current is None:time.sleep(.02);continue
-                    need(reopens==0 and not buf and not banner,"RX_RECOVERY_REOPEN_BOUNDARY")
-                    s=opened(current);m=current;reopens+=1
-                if s is None:
-                    need(reopens==0 and not buf and not banner,"RX_RECOVERY_REOPEN_BOUNDARY")
-                    s=opened(current);m=current;reopens+=1
-                need(not s.dtr and not s.rts,"RX_RECOVERY_CONTROL_LINES")
-                try:b=s.read(8192)
-                except (OSError,serial.SerialException):
-                    if topology(list_ports,device)!=m:s.close();s=None;time.sleep(.02);continue
-                    raise
+                bound();b=s.read(8192)
                 if b:
                     raw.write(b);raw.flush();total+=len(b);need(total<=MAX_RAW,"RUNTIME_RAW_BOUND")
                     buf+=b;last_data=time.monotonic()
                     while b"\n" in buf:
                         line,buf=buf.split(b"\n",1);line=line.rstrip(b"\r")
                         need(len(line)<=4096 and b"FC_FAULT" not in line and b"FC_COMMAND_BLOCKED" not in line,"RUNTIME_TARGET_FAULT")
-                        if status is not None:
-                            need(info_sent and not info_seen and line==RX_BANNER,"RX_UNEXPECTED_INFO_RESPONSE")
-                            info_seen=True;continue
                         if not banner:
                             if line+b"\n"==STALE_LOCAL_TAIL:
-                                need(not stale_seen,"RX_DUPLICATE_STALE_TAIL");stale_seen=True;continue
+                                need(not stale,"RX_COMMAND_DUPLICATE_STALE");stale=True;continue
                             need(line==RX_BANNER,"RUNTIME_BANNER_MISMATCH")
-                            banner=True;progress("RX exact runtime banner received");continue
+                            banner=True;progress("RX exact live firmware banner verified");continue
+                        if status is not None and status_info and not status_banner:
+                            need(line==RX_BANNER,"RX_COMMAND_STATUS_INFO_MISMATCH")
+                            status_banner=True;continue
+                        if end_ack is not None:
+                            need(end_info and not end_banner and line==RX_BANNER,"RX_COMMAND_END_INFO_MISMATCH")
+                            end_banner=True;continue
                         tag,d=parser.parse(line.decode("ascii"),"RX")
-                        if boot is None:
-                            need(tag=="FC_OBS_BOOT" and d["boot"]!=old_boot,"RX_NEW_BOOT_REQUIRED")
-                            boot=d;progress("RX new boot received");continue
-                        if local is None:
-                            need(tag=="FC_OBS_LOCAL" and d["boot"]==boot["boot"] and d["event"]=="boot" and d["phase"]==d["session"]==d["generation"]==d["enable"]==d["mode"]==0 and d["requested"]==d["effective"]==(0,0),"RUNTIME_RX_SAFE_BOOT")
-                            local=d;progress("RX complete zero boot state verified");continue
-                        need(sent,"RX_STATUS_NOT_REQUESTED")
-                        if tag=="FC_STATUS":
-                            rx_status_check(parts,d);status=d;progress("RX complete FC_STATUS verified")
+                        if status is None:
+                            if tag=="FC_STATUS":
+                                rx_status_check(parts,d);status=d;progress("RX complete pre-end CLOSED status verified")
+                            else:
+                                if boot is None:
+                                    need(tag=="FC_OBS_LOG","RX_COMMAND_STATUS_START");boot=d["boot"]
+                                rx_status_part(parts,tag,d,boot);progress("RX status records "+str(len(parts))+"/11")
+                            continue
+                        need(end_sent,"RX_COMMAND_UNSOLICITED_END")
+                        if transition is None:
+                            need(tag=="FC_OBS_LOCAL","RX_COMMAND_TRANSITION_REQUIRED");safe_local(d,"transition");transition=d
+                        elif marker is None:
+                            need(tag=="FC_TRANSITION","RX_COMMAND_TRANSITION_MARKER")
+                            need(parser.uint(d["session"],base=16)==parser.uint(d["last_seq"])==0 and parser.uint(d["mode"])==1 and parser.uint(d["reason"])==2 and parser.uint(d["gen"],(1<<64)-1)==transition["generation"] and parser.uint(d["age"])==4294967295 and parser.uint(d["safe_ms"])==transition["ms"],"RX_COMMAND_TRANSITION_MISMATCH")
+                            parser.elapsed(transition["ms"],parser.uint(d["ms"]));marker=d
+                        elif local is None:
+                            need(tag=="FC_OBS_LOCAL","RX_COMMAND_END_LOCAL_REQUIRED");safe_local(d,"end")
+                            need(d["generation"]==transition["generation"] and d["id"]==transition["id"]+1,"RX_COMMAND_END_LOCAL_BINDING")
+                            parser.elapsed(d["ms"],transition["ms"]);local=d
                         else:
-                            rx_status_part(parts,tag,d,boot["boot"]);progress("RX status records "+str(len(parts))+"/11")
+                            need(tag=="FC_END" and d["ms"]==parser.uint(marker["ms"]),"RX_COMMAND_END_ACK")
+                            end_ack=d;progress("RX complete current-boot DISARMED/zero end state verified")
                     need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
-                now=time.monotonic()
-                if boot is not None and not sent:
-                    # A read-only status request can stimulate a stalled final boot-local
-                    # packet. The full local record must still precede all diagnostics.
-                    local_prefix=b"FC_OBS_LOCAL boot="+boot["boot"].encode()+b" "
-                    pending_local=local is None and now-last_data>=.5 and (not buf or (buf.startswith(local_prefix) and re.fullmatch(rb"[A-Za-z0-9_= ,\-]+",buf) is not None))
-                    if local is not None or pending_local:
-                        need(s.write(b"status\n")==7,"RUNTIME_STATUS_WRITE");sent=True
-                        write(private/"RX.status_sent.json",{"command":"status","bytes":7})
-                        progress("RX status requested (once)")
-                if status is None and set(parts)==RX_PARTS and buf and not info_sent and now-last_data>=.5:
-                    need(partial_status(buf[:-1] if buf.endswith(b"\r") else buf),"RX_UNEXPECTED_STATUS_PREFIX");rx_diagnostics_check(parts)
-                    need(s.write(b"info\n")==5,"RX_INFO_WRITE");info_sent=True
-                    write(private/"RX.info_sent.json",{"command":"info","bytes":5})
-                    progress("RX FC_STATUS tail pending; sent info once")
-                if status is not None and buf:
-                    need(info_sent and not info_seen and ((RX_BANNER+b"\r\n").startswith(buf) or (RX_BANNER+b"\n").startswith(buf)),"RX_UNEXPECTED_INFO_PREFIX")
-                if status is not None and not buf and now-last_data>=1:
-                    need(select_port(list_ports,m["port"],op)==m and not s.dtr and not s.rts,"RUNTIME_FINAL_IDENTITY")
-                    write(private/"RX.runtime_device.private.json",m)
-                    return boot,local,parts,status,m,{"info_sent":info_sent,"info_banner_verified":info_seen,"usb_reopens":reopens}
+                now=time.monotonic();idle=now-last_data
+                if status is None and set(parts)==RX_PARTS and not status_info and idle>=.5:
+                    need(not buf or partial_status(buf[:-1] if buf.endswith(b"\r") else buf),"RX_COMMAND_BAD_STATUS_PREFIX")
+                    rx_diagnostics_check(parts);send("info","status_tail_info");status_info=True
+                if status is not None and not end_sent:
+                    # If the optional info response is split, end stimulates its tail.
+                    # It must parse exactly before any end evidence is accepted.
+                    need(not buf or (status_info and not status_banner and banner_prefix(buf)),"RX_COMMAND_UNEXPECTED_AFTER_STATUS")
+                    send("end","end_sent");end_sent=True;end_at=time.monotonic()
+                if end_sent and end_ack is None and not end_info and now-end_at>=1 and idle>=1:
+                    # Firmware's end boundary is bounded to 500 ms. Never issue
+                    # a command while that boundary could still be pending.
+                    if status_info and not status_banner:
+                        need(banner_prefix(buf),"RX_COMMAND_BAD_STATUS_INFO_PREFIX")
+                    else:
+                        prefix=(b"FC_OBS_LOCAL boot="+boot.encode()+b" " if transition is None or (marker is not None and local is None) else b"FC_TRANSITION " if marker is None else b"FC_END role=RX ms=")
+                        need(prefix.startswith(buf) or (buf.startswith(prefix) and re.fullmatch(rb"[A-Za-z0-9_= ,\-\r]+",buf) is not None),"RX_COMMAND_BAD_END_PREFIX")
+                    send("info","end_tail_info");end_info=True
+                if end_ack is not None:
+                    need(not buf or (end_info and not end_banner and banner_prefix(buf)),"RX_COMMAND_BAD_FINAL_PREFIX")
+                    if not buf and (not end_info or end_banner) and idle>=1:
+                        bound();write(private/"RX.runtime_device.private.json",device)
+                        return boot,parts,status,transition,local,end_ack,{"commands":commands,"stale_local_tail_isolated":stale,"status_tail_info":status_info,"end_tail_info":end_info,"all_received_banners_complete":True}
                 if now>=next_log:
-                    progress("RX waiting: banner="+str(banner)+" boot="+str(boot is not None)+" local="+str(local is not None)+" records="+str(len(parts))+"/11")
-                    next_log=now+5
+                    progress("RX waiting: info="+str(banner)+" status="+str(len(parts))+"/11 full="+str(status is not None)+" end="+str(end_ack is not None));next_log=now+5
                 time.sleep(.02)
     finally:
-        if s is not None:s.close()
-    raise ValueError("RX_CURRENT_BOOT_RUNTIME_INCOMPLETE")
+        if s.is_open:s.close()
+    raise ValueError("RX_COMMAND_RUNTIME_INCOMPLETE")
 
-
-def current_boot_prior_stop(base):
-    folder=base/"TASK004_I2_DEPLOY_SIMPLE_TAIL_DRAIN"
+def command_prior_stop(base):
+    folder=base/"TASK004_I2_DEPLOY_SIMPLE_CURRENT_BOOT"
     archive=folder.with_suffix(".zip")
-    need(ident(archive)=={"bytes":435,"sha256":"3d508bbbfbdbd972b23136d3c3a223f9aa913e03bda5ccc199345b39e59b55c3"},"RX_LAST_STOP_ARCHIVE")
+    need(ident(archive)=={"bytes":505,"sha256":"6afef5d9b031275d2302bff7fa3c77963916904e49a9b8b72bf860a7fb9927ff"},"RX_LAST_STOP_ARCHIVE")
     terminal=(folder/"terminal.json").read_bytes()
     with zipfile.ZipFile(archive) as z:
         need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==terminal,"RX_LAST_STOP_TERMINAL")
     old=json.loads(terminal)
-    need(old["source"]=="351b27f9f3cc6a9dacf829602c4ff50439e301cd" and old["status"]=="STOP" and old["stage"]=="RX_CONTINUATION" and old["failure"]=="RX_UNEXPECTED_PRIOR_TAIL" and old["exit"]==1 and old["i3"]=="HELD" and old["write_invocations"]==old["builds"]==old["collection_reruns"]==0 and not old["roles"],"RX_LAST_STOP")
+    need(old["source"]=="36a3f41eb857843f8962bcecc388aeffa83a6164" and old["status"]=="STOP" and old["stage"]=="RX_CONTINUATION" and old["failure"]=="RX_RECOVERY_REOPEN_BOUNDARY" and old["exit"]==1 and old["i3"]=="HELD" and old["write_invocations"]==old["builds"]==old["collection_reruns"]==0 and not old["roles"],"RX_LAST_STOP")
     private=folder/"PRIVATE_DO_NOT_SHARE"
-    p=private/"RX.status.raw"
-    need(ident(p)==old["raw_logs"]["RX.status.raw"] and p.read_bytes()==STALE_LOCAL_TAIL,"RX_LAST_STOP_RAW")
-    need(not (private/"RX.status_sent.json").exists() and not (private/"RX.info_sent.json").exists() and not any(f.name.startswith("TX.") for f in private.iterdir()),"RX_LAST_STOP_ACTIVITY")
+    for name in ("RX.pre_reset.raw","RX.runtime.raw"):
+        need(ident(private/name)==old["raw_logs"][name],"RX_LAST_STOP_RAW_IDENTITY")
+    need((private/"RX.pre_reset.raw").read_bytes()==b"" and (private/"RX.runtime.raw").read_bytes()==STALE_LOCAL_TAIL,"RX_LAST_STOP_RAW")
+    need(not any(f.name.startswith("TX.") for f in private.iterdir()),"RX_LAST_STOP_ACTIVITY")
     return ident(folder/"terminal.json")
 
 def resume_rx(base,mac,serial,list_ports,op,parser,private):
     row,old_boot,old_local,old_parts,old_status,old_meta,logs,terminal=original_rx(base,mac,parser)
-    last_stop=current_boot_prior_stop(base)
-    progress("RX retained app write verified; obtaining a new safe boot without reflashing")
-    port=input("Current RX NORMAL-MODE COM (wait for RESET prompt): ").strip().upper()
+    last_stop=command_prior_stop(base)
+    progress("RX retained app write and original safe boot verified; command-driven current state, NO RESET")
+    port=input("Current RX NORMAL-MODE COM (do NOT reset): ").strip().upper()
     need(re.fullmatch(r"COM[1-9][0-9]{0,3}",port) is not None,"CURRENT_COM_REQUIRED")
     device=select_port(list_ports,port,op)
     serial_hex=re.sub(r"[:-]","",device["serial"] or "").lower()
     need((old_meta is not None and device==old_meta) or serial_hex==mac.hex(),"RX_CURRENT_BOOT_DEVICE_BINDING")
-    boot,local,parts,status,device,tail_drain=recover_rx_runtime(device,old_boot["boot"],serial,list_ports,op,parser,private)
-    need(select_port(list_ports,device["port"],op)==device,"RX_CONTINUATION_DEVICE_CHANGED")
-    evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=True,boot_record={k:v for k,v in boot.items() if k!="boot"},local_boot_state={k:v for k,v in local.items() if k!="boot"},safe_closed=True,rx_boot_zero=True,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=device["port"],status_parts=len(parts),boot_id_private=True,status_source="new_complete_current_boot",original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"],raw=ident(private/"RX.runtime.raw"),tail_drain=tail_drain)
-    result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],last_stop_terminal=last_stop,runtime=evidence,port=device["port"])
+    boot,parts,status,transition,local,ack,commands=rx_command_runtime(device,serial,list_ports,op,parser,private)
+    need(select_port(list_ports,port,op)==device,"RX_CONTINUATION_DEVICE_CHANGED")
+    evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=False,boot_record=None,local_boot_state=None,rx_boot_zero=None,current_boot_bound=True,current_boot_matches_original=boot==old_boot["boot"],retained_original_boot_zero=True,retained_original_boot_state={k:v for k,v in old_local.items() if k!="boot"},safe_closed=True,current_disarmed=True,local_end_state={k:v for k,v in local.items() if k!="boot"},local_transition_state={k:v for k,v in transition.items() if k!="boot"},end_ack=ack,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=port,status_parts=len(parts),boot_id_private=True,status_source="command_driven_pre_end_closed_and_current_disarmed",original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"],raw=ident(private/"RX.runtime.raw"),command_recovery=commands)
+    result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],last_stop_terminal=last_stop,runtime=evidence,port=port)
     return result,device
 
 def main():
@@ -585,18 +596,18 @@ def main():
     p.add_argument("--base",default=r"D:\Vibecode\biobutterfly")
     p.add_argument("--source",required=True,help="Git commit of this launcher (run record only)")
     p.add_argument("--owner-go",action="store_true",help="Owner approved USB-only run and RX risk")
-    p.add_argument("--continue-tx",action="store_true",help="Retain RX write; one normal RX reset, no RX reflash")
+    p.add_argument("--continue-tx",action="store_true",help="Retain RX write; command-driven current safe state, no RX reset or reflash")
     a=p.parse_args()
     need(a.owner_go,"OWNER_GO_REQUIRED")
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
     base=Path(a.base).resolve()
     repos={"RX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7]),"TX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])}
-    out=base/("TASK004_I2_DEPLOY_SIMPLE_CURRENT_BOOT" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
+    out=base/("TASK004_I2_DEPLOY_SIMPLE_COMMAND_RECOVERY" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
     archive=out.with_suffix(".zip")
     need(not archive.exists() and not archive.is_symlink(),"RUN_EXISTS")
     out.mkdir(exist_ok=False)
     private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="CURRENT_BOOT_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
+    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="COMMAND_RECOVERY_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
     stage="CHECK_FILES";rc=1
     try:
         progress("Checking retained RX evidence and TX app/tool" if a.continue_tx else "Checking accepted app files and installed tools")
