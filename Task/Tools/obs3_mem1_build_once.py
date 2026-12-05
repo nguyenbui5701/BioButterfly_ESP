@@ -140,6 +140,7 @@ def main():
     rc=1
     stage="A_EXACT_SOURCE"
     ledger=None
+    issued_here=False
     terminal=dict(schema="OBS3_MEM1_BUILD_HANDOFF_V1",head=HEAD,tree=TREE,
                   admission_sha256=ADMISSION,gatefile_sha256=GATE,
                   owner_go=OWNER,sa_review_url=SA,hardware_operations=0,
@@ -173,6 +174,7 @@ def main():
         prod.validate(snapshot,receipt,approval)
         stage="C_EXCLUSIVE_RELEASE"
         prod.exclusive(root/RELEASE,approval)
+        issued_here=True
         prod.exclusive(root/RECEIPT,receipt)
         terminal["release_issued"]=True
         terminal["receipt_issued"]=True
@@ -188,6 +190,7 @@ def main():
             def collect(self,role,ld):
                 print("MEM1 COLLECT "+role+" and measure static DRAM",flush=True)
                 result=super().collect(role,ld)
+                write_json(out/(role+"_artifact_collection.json"),result)
                 folder=candidate/E/".pio/build"/role
                 mp=prod.alias_free(folder/"firmware.map")
                 need(sha(mp)==result["artifacts"]["firmware.map"]["sha256"],"collected map identity")
@@ -223,7 +226,7 @@ def main():
         terminal["stop_type"]=type(exc).__name__
         print("MEM1 STOP "+stage+" ("+type(exc).__name__+"); preserve evidence, do not retry",flush=True)
     finally:
-        if ledger is not None:
+        if ledger is not None and issued_here:
             terminal["ledger_present"]=ledger.is_dir()
             terminal["ledger_status"]="PASS" if (ledger/"PASS.json").is_file() else "CONSUMED_STOP" if (ledger/"STOP.json").is_file() else "PARTIAL_OR_NOT_CONSUMED"
             terminal["release_issued"]=(ledger.parent/RELEASE).is_file()
