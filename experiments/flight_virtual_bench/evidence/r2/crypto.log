@@ -1,0 +1,49 @@
+COMMAND ["g++", "--version"]
+g++ (Debian 14.2.0-19) 14.2.0
+Copyright (C) 2024 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+EXIT=0
+COMMAND ["sha256sum", "/lib/x86_64-linux-gnu/libmbedcrypto.so.16"]
+026dc60704d3a2b3e8f93dba14c6a27566c2273ff918dd8febe3cdcbe8f505d9  /lib/x86_64-linux-gnu/libmbedcrypto.so.16
+EXIT=0
+COMMAND ["openssl", "version"]
+OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)
+EXIT=0
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-Iinclude", "-I../gamepad_input/include", "-I/tmp/r2_abi_uefhbivz", "-DARDUINO", "-c", "/tmp/r2_abi_uefhbivz/old.cpp", "-o", "/tmp/r2_abi_uefhbivz/old.o"]
+EXIT=0
+COMMAND ["nm", "-u", "/tmp/r2_abi_uefhbivz/old.o"]
+                 U _Z17mbedtls_ct_memcmpPKvS0_m
+                 U mbedtls_md_hmac
+                 U mbedtls_md_info_from_type
+EXIT=0
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-Iinclude", "-I../gamepad_input/include", "-I/tmp/r2_abi_uefhbivz", "test/test_r2_crypto.cpp", "/tmp/r2_abi_uefhbivz/old.o", "/lib/x86_64-linux-gnu/libmbedcrypto.so.16", "-o", "/tmp/r2_abi_uefhbivz/old"]
+/usr/bin/ld: /tmp/r2_abi_uefhbivz/old.o: in function `fcl::tag_equal(unsigned char const*, unsigned char const*)':
+old.cpp:(.text+0xea): undefined reference to `mbedtls_ct_memcmp(void const*, void const*, unsigned long)'
+collect2: error: ld returned 1 exit status
+EXIT=1
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-Iinclude", "-I../gamepad_input/include", "-I/tmp/r2_abi_uefhbivz", "-DARDUINO", "-c", "/mnt/data/task004_r2/experiments/flight_virtual_bench/src/fc_crypto.cpp", "-o", "/tmp/r2_abi_uefhbivz/corrected.o"]
+EXIT=0
+COMMAND ["nm", "-u", "/tmp/r2_abi_uefhbivz/corrected.o"]
+                 U mbedtls_ct_memcmp
+                 U mbedtls_md_hmac
+                 U mbedtls_md_info_from_type
+EXIT=0
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-Iinclude", "-I../gamepad_input/include", "-I/tmp/r2_abi_uefhbivz", "test/test_r2_crypto.cpp", "/tmp/r2_abi_uefhbivz/corrected.o", "/lib/x86_64-linux-gnu/libmbedcrypto.so.16", "-o", "/tmp/r2_abi_uefhbivz/corrected"]
+EXIT=0
+COMMAND ["/tmp/r2_abi_uefhbivz/corrected"]
+2446868dd5db219b8697544dd645b873
+78680137b458b3ba4e73731871ad9b23
+0174888a650dceb5d1efc207eeb429d6
+checks=260
+EXIT=0
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2", "-Iinclude", "-I../gamepad_input/include", "-I/tmp/r2_abi_uefhbivz", "-DFCL_HOST", "/mnt/data/task004_r2/experiments/flight_virtual_bench/src/fc_crypto.cpp", "test/test_r2_crypto.cpp", "-lcrypto", "-o", "/tmp/r2_abi_uefhbivz/host"]
+EXIT=0
+COMMAND ["/tmp/r2_abi_uefhbivz/host"]
+2446868dd5db219b8697544dd645b873
+78680137b458b3ba4e73731871ad9b23
+0174888a650dceb5d1efc207eeb429d6
+checks=260
+EXIT=0
+PASS: expected old link failure, corrected unmangled link, 260 checks per backend, 3 independent Python HMAC tags per backend

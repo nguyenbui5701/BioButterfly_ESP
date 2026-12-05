@@ -1,0 +1,32 @@
+Frozen pins 4/4 PASS
+COMMAND ["g++", "--version"]
+g++ (Debian 14.2.0-19) 14.2.0
+Copyright (C) 2024 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+EXIT=0
+COMMAND ["openssl", "version"]
+OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)
+EXIT=0
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O0", "-g", "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DFCL_HOST", "-Iinclude", "-I../gamepad_input/include", "-I../flight_command_safety/include", "src/fc_link.cpp", "src/fc_crypto.cpp", "src/fc_session.cpp", "test/test_r1.cpp", "../gamepad_input/src/gp_protocol.cpp", "../flight_command_safety/src/fc_safety.cpp", "-lcrypto", "-pthread", "-o", "/tmp/fcl_r1_b0of7q3n/test_r1"]
+EXIT=0
+COMMAND ["/tmp/fcl_r1_b0of7q3n/test_r1"]
+F01 stale generation=1 current=2 rejected_seq=71 deadline449/450 PASS
+F01 independent clock reversal PASS
+F02 admission/expiry/wrap/pending deadlines PASS
+F03 ARMED_IDLE/ACTIVE RX age+elapsed PASS
+R1 DELTA PASS assertions=3783
+EXIT=0
+COMMAND ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O0", "-g", "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DFCL_HOST", "-Iinclude", "-I../gamepad_input/include", "-I../flight_command_safety/include", "src/fc_link.cpp", "src/fc_crypto.cpp", "src/fc_session.cpp", "test/test_session.cpp", "../gamepad_input/src/gp_protocol.cpp", "../flight_command_safety/src/fc_safety.cpp", "-lcrypto", "-pthread", "-o", "/tmp/fcl_r1_b0of7q3n/test_session"]
+EXIT=0
+COMMAND ["/tmp/fcl_r1_b0of7q3n/test_session"]
+SESSION PASS assertions=4366
+EXIT=0
+COMMAND ["/opt/pyvenv/bin/python", "test/test_monitor.py"]
+MONITOR fixture PASS: stale449/450, wrong session, unsafe state, wrong source, invalid sample, reverse generation; no serial
+EXIT=0
+COMMAND ["/opt/pyvenv/bin/python", "test/test_monitor_r1.py"]
+R1 MONITOR PASS duplicate timestamps, both armed age449/450, reverse gen/time, wrap, explicit lifecycle, input duplicate
+EXIT=0
+I0 R1 FOCUSED PASS
