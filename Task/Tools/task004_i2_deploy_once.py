@@ -78,20 +78,23 @@ from pathlib import Path
 q=json.loads(sys.stdin.read())
 sys.path.insert(0,q["module_parent"])
 import esptool
-need=lambda x: None if x else (_ for _ in ()).throw(RuntimeError("TASK004_CHILD_GUARD_STOP"))
-need(str(Path(esptool.__file__).resolve())==q["module_file"])
-need(esptool.__version__==q["version"])
+def need(x,why="CHILD_SCOPE"):
+    if not x:
+        print("TASK004_CHILD_STOP="+why,flush=True)
+        raise RuntimeError(why)
+need(str(Path(esptool.__file__).resolve())==q["module_file"],"MODULE_ORIGIN")
+need(esptool.__version__==q["version"],"MODULE_VERSION")
 need(q["role"] in ("RX","TX") and q["mode"] in ("identity","write"))
 expected=bytes.fromhex(q["mac"])
 def device(esp):
-    need(not esp.secure_download_mode)
-    need(esp.CHIP_NAME==("ESP32-C3" if q["role"]=="RX" else "ESP32"))
+    need(not esp.secure_download_mode,"SECURE_DOWNLOAD_MODE")
+    need(esp.CHIP_NAME==("ESP32-C3" if q["role"]=="RX" else "ESP32"),"DEVICE_CHIP")
     desc=esp.get_chip_description()
-    need(bool(re.fullmatch(r"ESP32-C3 \(revision v0\.4\)" if q["role"]=="RX" else r"ESP32-D0WD-V3 \(revision v3\.1\)",desc)))
-    need(bytes(esp.read_mac())==expected)
+    need(bool(re.fullmatch(r"ESP32-C3 \(revision v0\.4\)" if q["role"]=="RX" else r"ESP32-D0WD-V3 \(revision v3\.1\)",desc)),"DEVICE_REVISION")
+    need(bytes(esp.read_mac())==expected,"PRIVATE_MAC_MISMATCH")
     # JEDEC capacity byte: 0x16 = 4 MiB. No flash content read.
-    need(((esp.flash_id()>>16)&255)==0x16)
-    need(str(esp._port.port).upper()==q["port"].upper())
+    need(((esp.flash_id()>>16)&255)==0x16,"DEVICE_FLASH_CAPACITY")
+    need(str(esp._port.port).upper()==q["port"].upper(),"DEVICE_PORT")
 base=["--chip",q["chip"],"--port",q["port"],"--baud",str(q["baud"]),"--before","no_reset","--after","no_reset","--connect-attempts","1"]
 if q["mode"]=="identity":
     original=esptool.flash_id
@@ -107,15 +110,15 @@ else:
     original=esptool.write_flash
     def guarded_write(esp,args):
         device(esp)
-        need(args.operation=="write_flash" and args.before==args.after=="no_reset")
-        need(args.flash_mode=="dio" and args.flash_freq=="40m" and args.flash_size=="4MB")
-        need(not args.force and not args.erase_all and not args.encrypt and not args.encrypt_files)
-        need(len(args.addr_filename)==1)
+        need(args.operation=="write_flash" and args.before==args.after=="no_reset","WRITE_OPERATION")
+        need(args.flash_mode=="dio" and args.flash_freq=="40m" and args.flash_size=="4MB","WRITE_FLASH_PARAMETERS")
+        need(not args.force and not args.erase_all and not args.encrypt and not args.encrypt_files,"WRITE_PROHIBITED_FLAGS")
+        need(len(args.addr_filename)==1,"WRITE_IMAGE_COUNT")
         offset,f=args.addr_filename[0]
-        need(offset==65536 and Path(f.name).resolve()==Path(q["app"]).resolve())
+        need(offset==65536 and Path(f.name).resolve()==Path(q["app"]).resolve(),"WRITE_APP_ADDRESS")
         f.seek(0);b=f.read();f.seek(0)
-        need(len(b)==q["bytes"] and hashlib.sha256(b).hexdigest()==q["sha256"])
-        need(q["end"]==65536+((len(b)+4095)//4096)*4096)
+        need(len(b)==q["bytes"] and hashlib.sha256(b).hexdigest()==q["sha256"],"WRITE_APP_BYTES")
+        need(q["end"]==65536+((len(b)+4095)//4096)*4096,"WRITE_APP_RANGE")
         print("TASK004_SAME_CONNECTION_GUARD_PASS",flush=True)
         return original(esp,args)
     esptool.write_flash=guarded_write
@@ -139,8 +142,45 @@ def self_test():
             try:verify_write(bad,role)
             except ValueError:continue
             raise ValueError("FIXTURE_NEGATIVE")
-    compile(CHILD,"<guarded_esptool_child>","exec")
-    return 10
+    child=compile(CHILD,"<guarded_esptool_child>","exec")
+    # Fake installed module, fake connected loader, fake opened image.
+    # No pyserial, device or actual esptool call in these focused fixtures.
+    import io,types,contextlib
+    count=0
+    for role in APPS:
+        for case in ("pass","identity","bad_mac","bad_chip","bad_flash","bad_address","bad_bytes","bad_flags","bad_range"):
+            module=types.ModuleType("esptool")
+            module.__file__=str(Path("fake_esptool/__init__.py").resolve());module.__version__=APPS[role][6]
+            calls=[]
+            def original(esp,args):calls.append("ORIGINAL")
+            module.write_flash=original;module.flash_id=original
+            wanted=bytes.fromhex("020102030405")
+            fake=types.SimpleNamespace(secure_download_mode=False,CHIP_NAME=("ESP32-C3" if role=="RX" else "ESP32"),_port=types.SimpleNamespace(port=APPS[role][4]),
+                get_chip_description=lambda:("ESP32-C3 (revision v0.4)" if role=="RX" else "ESP32-D0WD-V3 (revision v3.1)"),
+                read_mac=lambda:wanted if case!="bad_mac" else bytes(6),flash_id=lambda:0x1640ef if case!="bad_flash" else 0x1540ef)
+            if case=="bad_chip":fake.CHIP_NAME="WRONG"
+            payload=b"synthetic application fixture";app=io.BytesIO(payload if case!="bad_bytes" else b"bad");app.name=str(Path("fake_app.bin").resolve())
+            args=types.SimpleNamespace(operation="write_flash",before="no_reset",after="no_reset",flash_mode="dio",flash_freq="40m",flash_size="4MB",force=case=="bad_flags",erase_all=False,encrypt=False,encrypt_files=None,addr_filename=[(0 if case=="bad_address" else 65536,app)])
+            def fake_main(argv):
+                if "write_flash" in argv:module.write_flash(fake,args)
+                else:module.flash_id(fake,args)
+            module.main=fake_main
+            q=dict(role=role,mode="identity" if case=="identity" else "write",module_parent=str(Path("fake_esptool").resolve().parent),module_file=module.__file__,version=module.__version__,mac=wanted.hex(),port=APPS[role][4],chip=APPS[role][3],baud=APPS[role][5],app=app.name,bytes=len(payload),sha256=sha_bytes(payload),end=65536+(8192 if case=="bad_range" else 4096))
+            old_module=sys.modules.get("esptool");old_stdin=sys.stdin;old_path=sys.path[:]
+            failed=False
+            try:
+                sys.modules["esptool"]=module;sys.stdin=io.StringIO(json.dumps(q))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    try:exec(child,{"__name__":"fake_child"})
+                    except RuntimeError:failed=True
+            finally:
+                sys.stdin=old_stdin;sys.path[:]=old_path
+                if old_module is None:sys.modules.pop("esptool",None)
+                else:sys.modules["esptool"]=old_module
+            good=case in ("pass","identity")
+            need(failed!=good and calls==(["ORIGINAL"] if good else []),"CHILD_FIXTURE_DISPATCH")
+            count+=1
+    return {"write_log_parser":10,"same_connection_fake_dispatch":count}
 def enumerate_ports(list_ports):
     return [dict(port=p.device,vid=p.vid,pid=p.pid,serial=p.serial_number,location=p.location,interface=p.interface) for p in list_ports.comports()]
 def select_port(list_ports,port,op):
@@ -350,7 +390,10 @@ def main():
                     return p.read_bytes()
                 finally:
                     row[mode+"_duration_seconds"]=round(time.monotonic()-started,3)
-                    if p.is_file():row[mode+"_log"]=ident(p)
+                    if p.is_file():
+                        row[mode+"_log"]=ident(p)
+                        marker=re.findall(rb"(?m)^TASK004_CHILD_STOP=([A-Z0-9_]{3,60})\r?$",p.read_bytes())
+                        if marker:row[mode+"_guard_predicate"]=marker[-1].decode("ascii")
             check_identity(run_tool("identity",45),role,macs[role],identity_only=True)
             need(select_port(list_ports,port,op)==dev,"DEVICE_IDENTITY_CHANGED")
             row["device_identity_match"]=True;row["port"]=port
