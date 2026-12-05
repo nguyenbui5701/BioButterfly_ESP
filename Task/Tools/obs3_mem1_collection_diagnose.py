@@ -26,6 +26,7 @@ def git(repo,*args):
     x=subprocess.run(["git","-C",str(repo),*args],capture_output=True,check=True,timeout=60)
     return x.stdout
 def main():
+    os.environ['GIT_OPTIONAL_LOCKS']='0'
     repo=BASE/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+HEAD[:7])
     out=BASE/"OBS3_MEM1_COLLECTION_DIAG_ae3fca6.json"
     need(not out.exists() and not out.is_symlink(),"existing diagnostic output")
@@ -62,7 +63,7 @@ def main():
         report["logs"]={}
         # Report only whitelisted error signatures and line numbers; raw private
         # collection/build logs stay at their original paths.
-        signatures=("Traceback","Error:","ERROR","ValueError","FileNotFoundError","PermissionError","ModuleNotFoundError","ImportError","No such file","not found","No such command","Invalid value","Usage:","Access is denied","UnicodeEncodeError","OBS3_ACQUISITION_DENIED=","OBS3_INSTALLED_ONLY_GUARD_ACTIVE=cli","OBS3_INSTALLED_ONLY_GUARD_ACTIVE=scons","already exists","guard cache","Fatal error","A fatal error occurred","mbedtls_ct_memcmp")
+        signatures=("Traceback","Error:","ERROR","ValueError","FileNotFoundError","PermissionError","ModuleNotFoundError","ImportError","No such file","not found","No such command","Invalid value","Usage:","Access is denied","UnicodeEncodeError","OBS3_ACQUISITION_DENIED=","OBS3_INSTALLED_ONLY_GUARD_ACTIVE=cli","OBS3_INSTALLED_ONLY_GUARD_ACTIVE=scons","already exists","guard cache","Fatal error","A fatal error occurred","mbedtls_ct_memcmp","missing or incompatible installed dependency","unadmitted resolver path","Python network acquisition","package acquisition/update/remove","unsupported guarded CLI","unsupported installed PlatformIO","guard cache not empty","ModuleNotFoundError","No module named","Invalid image","Invalid magic","Invalid partition","Failed to connect","No such option","UnknownPackageError","NotImplementedError","TypeError")
         for name in NAMES:
             p=ld/("fcl_tx."+name+".log")
             v=ident(p)
