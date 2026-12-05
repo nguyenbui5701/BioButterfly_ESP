@@ -66,7 +66,8 @@ class Campaign:
         values=(total,total,c[k],c[k+1],self.slots[r],self.sent[r],self.skip[r],self.pause[r],0)
         if edge=='start':self.capture_id[r]+=1;self.capturing[r]=True
         else:self.capturing[r]=False
-        return f'FC_OBS_ANCHOR role={r} boot={self.boot[r]} id={self.capture_id[r]:x} edge={edge} ms={self.ms(r):x} session={self.sid:x} gen={(self.tx_gen if r=='TX' else self.gen):x} counts='+','.join(f'{v:x}' for v in values)
+        gen=self.tx_gen if r=='TX' else self.gen
+        return f'FC_OBS_ANCHOR role={r} boot={self.boot[r]} id={self.capture_id[r]:x} edge={edge} ms={self.ms(r):x} session={self.sid:x} gen={gen:x} counts='+','.join(f'{v:x}' for v in values)
     def begin(self):
         self.t+=100;self.sid+=1;self.slots=dict.fromkeys(ROLES,0);self.trace={r:[] for r in ROLES};self.last=0;self.seq=0;self.mode=1;self.reason=1
         self.cmd('RX','bench start','FC_BEGIN role=RX BENCH_ONLY=1');self.gen+=1;self.row('pre_ready',1,1,2,0,MASK);self.cmd('TX','begin','FC_BEGIN role=TX');self.t+=10;self.gen+=1;self.tx_gen=self.gen;self.row('ready',3,1,1,0,MASK);self.tx_authority(4)
