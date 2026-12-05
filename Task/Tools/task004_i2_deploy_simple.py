@@ -446,33 +446,138 @@ def observe_rx_status(device,boot,serial,list_ports,op,parser,private,prior):
         if s.is_open:s.close()
     raise ValueError("RX_FC_STATUS_INCOMPLETE")
 
+# Exact stale boot-local suffix established by the previous 117-byte capture.
+STALE_LOCAL_TAIL = (b"session=00000000 generation=0 last_seq=0 age=4294967295 "
+                    b"mode=0 reason=0 enable=0 flags=1 requested=0,0 effective=0,0\n")
+
+def recover_rx_runtime(device,old_boot,serial,list_ports,op,parser,private):
+    # No RX write. Capture first, then one operator NORMAL reset.
+    def opened(m):
+        need({k:v for k,v in m.items() if k!="port"}=={k:v for k,v in device.items() if k!="port"},"RX_RECOVERY_USB_IDENTITY")
+        op.identity(m)
+        h=serial.Serial(port=None,baudrate=115200,timeout=0,write_timeout=1,exclusive=True)
+        h.dtr=False;h.rts=False;h.port=m["port"];h.open()
+        try:need(select_port(list_ports,m["port"],op)==m and not h.dtr and not h.rts,"RX_RECOVERY_OPEN_IDENTITY")
+        except BaseException:h.close();raise
+        return h
+    m=select_port(list_ports,device["port"],op);need(m==device,"RX_RECOVERY_USB_IDENTITY")
+    s=opened(m);buf=b"";total=0;reopens=0
+    banner=False;boot=None;local=None;parts={};status=None;sent=False;info_sent=False;info_seen=False
+    try:
+        with (private/"RX.pre_reset.raw").open("xb") as raw:
+            quiet=time.monotonic()+.5;limit=time.monotonic()+5
+            while time.monotonic()<quiet:
+                need(time.monotonic()<limit and select_port(list_ports,m["port"],op)==m,"RX_PRE_RESET_NOT_QUIET")
+                b=s.read(8192)
+                if b:
+                    raw.write(b);raw.flush();buf+=b;quiet=time.monotonic()+.5
+                    need(STALE_LOCAL_TAIL.startswith(buf),"RX_UNEXPECTED_PRE_RESET_BYTES")
+                time.sleep(.01)
+            need(buf in (b"",STALE_LOCAL_TAIL),"RX_PRE_RESET_TAIL_INCOMPLETE")
+        stale_seen=bool(buf);buf=b""
+        with (private/"RX.runtime.raw").open("xb") as raw:
+            progress("NORMAL RESET RX ONCE NOW: release BOOT; press RESET once. Do not unplug.")
+            deadline=time.monotonic()+90;next_log=time.monotonic()+5;last_data=time.monotonic()
+            while time.monotonic()<deadline:
+                current=topology(list_ports,device)
+                if current!=m:
+                    if s is not None:s.close();s=None
+                    if current is None:time.sleep(.02);continue
+                    need(reopens==0 and not buf and not banner,"RX_RECOVERY_REOPEN_BOUNDARY")
+                    s=opened(current);m=current;reopens+=1
+                if s is None:
+                    need(reopens==0 and not buf and not banner,"RX_RECOVERY_REOPEN_BOUNDARY")
+                    s=opened(current);m=current;reopens+=1
+                need(not s.dtr and not s.rts,"RX_RECOVERY_CONTROL_LINES")
+                try:b=s.read(8192)
+                except (OSError,serial.SerialException):
+                    if topology(list_ports,device)!=m:s.close();s=None;time.sleep(.02);continue
+                    raise
+                if b:
+                    raw.write(b);raw.flush();total+=len(b);need(total<=MAX_RAW,"RUNTIME_RAW_BOUND")
+                    buf+=b;last_data=time.monotonic()
+                    while b"\n" in buf:
+                        line,buf=buf.split(b"\n",1);line=line.rstrip(b"\r")
+                        need(len(line)<=4096 and b"FC_FAULT" not in line and b"FC_COMMAND_BLOCKED" not in line,"RUNTIME_TARGET_FAULT")
+                        if status is not None:
+                            need(info_sent and not info_seen and line==RX_BANNER,"RX_UNEXPECTED_INFO_RESPONSE")
+                            info_seen=True;continue
+                        if not banner:
+                            if line+b"\n"==STALE_LOCAL_TAIL:
+                                need(not stale_seen,"RX_DUPLICATE_STALE_TAIL");stale_seen=True;continue
+                            need(line==RX_BANNER,"RUNTIME_BANNER_MISMATCH")
+                            banner=True;progress("RX exact runtime banner received");continue
+                        tag,d=parser.parse(line.decode("ascii"),"RX")
+                        if boot is None:
+                            need(tag=="FC_OBS_BOOT" and d["boot"]!=old_boot,"RX_NEW_BOOT_REQUIRED")
+                            boot=d;progress("RX new boot received");continue
+                        if local is None:
+                            need(tag=="FC_OBS_LOCAL" and d["boot"]==boot["boot"] and d["event"]=="boot" and d["phase"]==d["session"]==d["generation"]==d["enable"]==d["mode"]==0 and d["requested"]==d["effective"]==(0,0),"RUNTIME_RX_SAFE_BOOT")
+                            local=d;progress("RX complete zero boot state verified");continue
+                        need(sent,"RX_STATUS_NOT_REQUESTED")
+                        if tag=="FC_STATUS":
+                            rx_status_check(parts,d);status=d;progress("RX complete FC_STATUS verified")
+                        else:
+                            rx_status_part(parts,tag,d,boot["boot"]);progress("RX status records "+str(len(parts))+"/11")
+                    need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
+                now=time.monotonic()
+                if boot is not None and not sent:
+                    # A read-only status request can stimulate a stalled final boot-local
+                    # packet. The full local record must still precede all diagnostics.
+                    local_prefix=b"FC_OBS_LOCAL boot="+boot["boot"].encode()+b" "
+                    pending_local=local is None and now-last_data>=.5 and (not buf or (buf.startswith(local_prefix) and re.fullmatch(rb"[A-Za-z0-9_= ,\-]+",buf) is not None))
+                    if local is not None or pending_local:
+                        need(s.write(b"status\n")==7,"RUNTIME_STATUS_WRITE");sent=True
+                        write(private/"RX.status_sent.json",{"command":"status","bytes":7})
+                        progress("RX status requested (once)")
+                if status is None and set(parts)==RX_PARTS and buf and not info_sent and now-last_data>=.5:
+                    need(partial_status(buf[:-1] if buf.endswith(b"\r") else buf),"RX_UNEXPECTED_STATUS_PREFIX");rx_diagnostics_check(parts)
+                    need(s.write(b"info\n")==5,"RX_INFO_WRITE");info_sent=True
+                    write(private/"RX.info_sent.json",{"command":"info","bytes":5})
+                    progress("RX FC_STATUS tail pending; sent info once")
+                if status is not None and buf:
+                    need(info_sent and not info_seen and ((RX_BANNER+b"\r\n").startswith(buf) or (RX_BANNER+b"\n").startswith(buf)),"RX_UNEXPECTED_INFO_PREFIX")
+                if status is not None and not buf and now-last_data>=1:
+                    need(select_port(list_ports,m["port"],op)==m and not s.dtr and not s.rts,"RUNTIME_FINAL_IDENTITY")
+                    write(private/"RX.runtime_device.private.json",m)
+                    return boot,local,parts,status,m,{"info_sent":info_sent,"info_banner_verified":info_seen,"usb_reopens":reopens}
+                if now>=next_log:
+                    progress("RX waiting: banner="+str(banner)+" boot="+str(boot is not None)+" local="+str(local is not None)+" records="+str(len(parts))+"/11")
+                    next_log=now+5
+                time.sleep(.02)
+    finally:
+        if s is not None:s.close()
+    raise ValueError("RX_CURRENT_BOOT_RUNTIME_INCOMPLETE")
+
+
+def current_boot_prior_stop(base):
+    folder=base/"TASK004_I2_DEPLOY_SIMPLE_TAIL_DRAIN"
+    archive=folder.with_suffix(".zip")
+    need(ident(archive)=={"bytes":435,"sha256":"3d508bbbfbdbd972b23136d3c3a223f9aa913e03bda5ccc199345b39e59b55c3"},"RX_LAST_STOP_ARCHIVE")
+    terminal=(folder/"terminal.json").read_bytes()
+    with zipfile.ZipFile(archive) as z:
+        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==terminal,"RX_LAST_STOP_TERMINAL")
+    old=json.loads(terminal)
+    need(old["source"]=="351b27f9f3cc6a9dacf829602c4ff50439e301cd" and old["status"]=="STOP" and old["stage"]=="RX_CONTINUATION" and old["failure"]=="RX_UNEXPECTED_PRIOR_TAIL" and old["exit"]==1 and old["i3"]=="HELD" and old["write_invocations"]==old["builds"]==old["collection_reruns"]==0 and not old["roles"],"RX_LAST_STOP")
+    private=folder/"PRIVATE_DO_NOT_SHARE"
+    p=private/"RX.status.raw"
+    need(ident(p)==old["raw_logs"]["RX.status.raw"] and p.read_bytes()==STALE_LOCAL_TAIL,"RX_LAST_STOP_RAW")
+    need(not (private/"RX.status_sent.json").exists() and not (private/"RX.info_sent.json").exists() and not any(f.name.startswith("TX.") for f in private.iterdir()),"RX_LAST_STOP_ACTIVITY")
+    return ident(folder/"terminal.json")
+
 def resume_rx(base,mac,serial,list_ports,op,parser,private):
-    row,boot,local,parts,status,old_meta,logs,terminal=original_rx(base,mac,parser)
-    progress("RX retained write verified; exact fresh boot and zero safe state retained")
-    port=input("Current RX NORMAL-MODE COM (do not reset RX): ").strip().upper()
+    row,old_boot,old_local,old_parts,old_status,old_meta,logs,terminal=original_rx(base,mac,parser)
+    last_stop=current_boot_prior_stop(base)
+    progress("RX retained app write verified; obtaining a new safe boot without reflashing")
+    port=input("Current RX NORMAL-MODE COM (wait for RESET prompt): ").strip().upper()
     need(re.fullmatch(r"COM[1-9][0-9]{0,3}",port) is not None,"CURRENT_COM_REQUIRED")
     device=select_port(list_ports,port,op)
-    if old_meta is not None:
-        need(device==old_meta,"RX_RETAINED_USB_IDENTITY")
-    # A timeout in the original launcher did not save final USB metadata.
-    # A fresh response with the original random boot ID binds the live RX
-    # to the retained boot; current USB identity is held for the entire query.
-    source="retained_complete";tail_drain=None
-    if status is None:
-        progress("RX retained FC_STATUS incomplete; obtaining one new group, no reset or flash")
-        prior=previous_status(base,boot["boot"],parser)
-        parts,status,tail_drain=observe_rx_status(device,boot["boot"],serial,list_ports,op,parser,private,prior)
-        source="new_complete_same_boot"
-    else:
-        serial_hex=re.sub(r"[:-]","",device["serial"] or "").lower()
-        need(old_meta is not None or (port.upper()==row["port"].upper() and serial_hex==mac.hex()),"RX_COMPLETE_RETAINED_DEVICE_BINDING_MISSING")
-        progress("RX retained FC_STATUS complete; no new status request")
-    need(select_port(list_ports,port,op)==device,"RX_CONTINUATION_DEVICE_CHANGED")
-    write(private/"RX.runtime_device.private.json",device)
-    evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=True,boot_record={k:v for k,v in boot.items() if k!="boot"},local_boot_state={k:v for k,v in local.items() if k!="boot"},safe_closed=True,rx_boot_zero=True,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=port,status_parts=len(parts),boot_id_private=True,status_source=source,original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"])
-    result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],runtime=evidence,port=port)
-    if (private/"RX.status.raw").is_file():result["runtime"]["raw"]=ident(private/"RX.status.raw")
-    if tail_drain is not None:result["runtime"]["tail_drain"]=tail_drain
+    serial_hex=re.sub(r"[:-]","",device["serial"] or "").lower()
+    need((old_meta is not None and device==old_meta) or serial_hex==mac.hex(),"RX_CURRENT_BOOT_DEVICE_BINDING")
+    boot,local,parts,status,device,tail_drain=recover_rx_runtime(device,old_boot["boot"],serial,list_ports,op,parser,private)
+    need(select_port(list_ports,device["port"],op)==device,"RX_CONTINUATION_DEVICE_CHANGED")
+    evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=True,boot_record={k:v for k,v in boot.items() if k!="boot"},local_boot_state={k:v for k,v in local.items() if k!="boot"},safe_closed=True,rx_boot_zero=True,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=device["port"],status_parts=len(parts),boot_id_private=True,status_source="new_complete_current_boot",original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"],raw=ident(private/"RX.runtime.raw"),tail_drain=tail_drain)
+    result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],last_stop_terminal=last_stop,runtime=evidence,port=device["port"])
     return result,device
 
 def main():
@@ -480,18 +585,18 @@ def main():
     p.add_argument("--base",default=r"D:\Vibecode\biobutterfly")
     p.add_argument("--source",required=True,help="Git commit of this launcher (run record only)")
     p.add_argument("--owner-go",action="store_true",help="Owner approved USB-only run and RX risk")
-    p.add_argument("--continue-tx",action="store_true",help="Retain RX write/boot; no RX reset or reflash")
+    p.add_argument("--continue-tx",action="store_true",help="Retain RX write; one normal RX reset, no RX reflash")
     a=p.parse_args()
     need(a.owner_go,"OWNER_GO_REQUIRED")
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
     base=Path(a.base).resolve()
     repos={"RX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7]),"TX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])}
-    out=base/("TASK004_I2_DEPLOY_SIMPLE_TAIL_DRAIN" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
+    out=base/("TASK004_I2_DEPLOY_SIMPLE_CURRENT_BOOT" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
     archive=out.with_suffix(".zip")
     need(not archive.exists() and not archive.is_symlink(),"RUN_EXISTS")
     out.mkdir(exist_ok=False)
     private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="TAIL_DRAIN_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
+    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="CURRENT_BOOT_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
     stage="CHECK_FILES";rc=1
     try:
         progress("Checking retained RX evidence and TX app/tool" if a.continue_tx else "Checking accepted app files and installed tools")
