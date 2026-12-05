@@ -83,14 +83,14 @@ def map_memory(raw):
     return dict(region="dram0_0_seg",origin=origin,capacity_bytes=length,
                 span_bytes=span,margin_bytes=length-span,sections=sections)
 
-def trace_sizes(raw):
-    sizes=[]
+def trace_symbol(raw):
+    symbols=[]
     for line in raw.decode("utf-8",errors="replace").splitlines():
-        m=re.match(r"^\s*[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s+[bBdD]\s+(.+)$",line)
-        if m and m[2].rsplit("::",1)[-1].strip()=="trace":
-            sizes.append(int(m[1],16))
-    need(len(sizes)==1 and sizes[0]>0,"linked Trace symbol")
-    return sizes[0]
+        m=re.match(r"^\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+[bBdD]\s+(.+)$",line)
+        if m and m[3].strip()=="(anonymous namespace)::trace":
+            symbols.append((int(m[1],16),int(m[2],16)))
+    need(len(symbols)==1 and symbols[0][1]>0,"linked Trace symbol")
+    return symbols[0]
 
 def safe_log_summary(ledger, role):
     # Only named booleans, approved numeric section summaries and symbol
@@ -198,7 +198,10 @@ def main():
                 sym=ld/(role+".mem1_nm_size.log")
                 elf=folder/"firmware.elf"
                 need(self.run(sym,[nm,"-S","-C","--defined-only",elf])==0,"linked size command")
-                memory.update(role=role,trace_bytes=trace_sizes(sym.read_bytes()),
+                trace_address,trace_bytes=trace_symbol(sym.read_bytes())
+                need(any(section["address"]<=trace_address and trace_address+trace_bytes<=section["end"]
+                         for section in memory["sections"] if section["section"]==".dram0.bss"),"Trace outside mapped DRAM BSS")
+                memory.update(role=role,trace_address=trace_address,trace_bytes=trace_bytes,
                               map_sha256=sha(mp),nm_size_log_sha256=sha(sym),
                               planning_reserve_bytes=RESERVE,trace_budget_bytes=TRACE_MAX)
                 memory["status"]="PASS" if memory["margin_bytes"]>=RESERVE and memory["trace_bytes"]<=TRACE_MAX else "STOP"
