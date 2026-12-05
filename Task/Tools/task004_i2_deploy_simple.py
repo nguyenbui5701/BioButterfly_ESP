@@ -576,16 +576,58 @@ def command_prior_stop(base):
     need(not any(f.name.startswith("TX.") for f in private.iterdir()),"RX_LAST_STOP_ACTIVITY")
     return ident(folder/"terminal.json")
 
+def port_collision_prior(base,mac,op,parser):
+    folder=base/"TASK004_I2_DEPLOY_SIMPLE_COMMAND_RECOVERY"
+    archive=folder.with_suffix(".zip")
+    need(ident(archive)=={"bytes":2049,"sha256":"cb491012689392f5ad2f854b82021d6f4264a7cc38a023efd80d2447c5316442"},"RX_PASS_ARCHIVE")
+    terminal=(folder/"terminal.json").read_bytes()
+    with zipfile.ZipFile(archive) as z:
+        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==terminal,"RX_PASS_TERMINAL")
+    old=json.loads(terminal)
+    need(old["source"]=="fd9e2210f533831db86a4f2f28b9068cf9d67006" and old["status"]=="STOP" and old["stage"]=="TX_SELECT_COM" and old["failure"]=="RX_TX_PORT_COLLISION" and old["exit"]==1 and old["i3"]=="HELD" and old["write_invocations"]==old["builds"]==old["collection_reruns"]==0 and set(old["roles"])=={"RX","TX"},"TX_COLLISION_STOP")
+    rx,tx=old["roles"]["RX"],old["roles"]["TX"]
+    need(rx["status"]=="PASS" and rx["write_invocations"]==0 and rx["retained_write_invocations"]==1 and rx["write_exit"]==0 and tx["status"]=="STOP" and tx["write_invocations"]==0,"RX_PASS_TX_NOT_WRITTEN")
+    private=folder/"PRIVATE_DO_NOT_SHARE"
+    need(not any(f.name.startswith("TX.") for f in private.iterdir()),"TX_LAST_STOP_ACTIVITY")
+    raw=private/"RX.runtime.raw"
+    need(ident(raw)==old["raw_logs"]["RX.runtime.raw"]==rx["runtime"]["raw"],"RX_PASS_RAW_IDENTITY")
+    ev=rx["runtime"]
+    need(ev["current_boot_bound"] and ev["safe_closed"] and ev["current_disarmed"] and ev["status_group_complete"] and ev["status_parts"]==11 and not ev["fault_observed"],"RX_PASS_EVIDENCE")
+    device=json.loads((private/"RX.runtime_device.private.json").read_bytes());op.identity(device)
+    need(device["port"]==rx["port"]==ev["port"] and re.sub(r"[:-]","",device["serial"] or "").lower()==mac.hex(),"RX_PASS_DEVICE_BINDING")
+    # Bind the subsequent fresh query to the actual previous boot, not merely
+    # the USB port. Private boot IDs are never printed or put in the ZIP.
+    boot=None
+    for line in raw.read_bytes().splitlines():
+        if line.startswith(b"FC_OBS_LOG "):
+            need(boot is None,"RX_PASS_DUPLICATE_BOOT_LOG")
+            tag,d=parser.parse(line.decode("ascii"),"RX");boot=d["boot"]
+    need(boot is not None,"RX_PASS_BOOT_MISSING")
+    return device,boot,ident(folder/"terminal.json")
+
+def select_tx_port(list_ports,op,rx_bound):
+    # Three operator input attempts only; no port opens, writes or flash retries.
+    for _ in range(3):
+        need(select_port(list_ports,rx_bound["port"],op)==rx_bound,"RX_RUNTIME_DEVICE_CHANGED")
+        candidates=sorted({d["port"] for d in enumerate_ports(list_ports) if d["port"].upper()!=rx_bound["port"].upper() and d["location"]!=rx_bound["location"]})
+        progress("RX reserved "+rx_bound["port"]+"; TX candidate COM: "+(", ".join(candidates) if candidates else "none"))
+        port=input("Current TX COM (previously COM5; NOT "+rx_bound["port"]+"): ").strip().upper()
+        if port not in {p.upper() for p in candidates}:
+            progress("Invalid or reserved TX COM; no flash started. Enter the current TX download-mode port.");continue
+        dev=select_port(list_ports,port,op)
+        if port==rx_bound["port"].upper() or dev["location"]==rx_bound["location"]:
+            progress("RX port reserved; no flash started.");continue
+        return port,dev
+    raise ValueError("TX_COM_SELECTION_EXHAUSTED")
+
 def resume_rx(base,mac,serial,list_ports,op,parser,private):
     row,old_boot,old_local,old_parts,old_status,old_meta,logs,terminal=original_rx(base,mac,parser)
-    last_stop=command_prior_stop(base)
-    progress("RX retained app write and original safe boot verified; command-driven current state, NO RESET")
-    port=input("Current RX NORMAL-MODE COM (do NOT reset): ").strip().upper()
-    need(re.fullmatch(r"COM[1-9][0-9]{0,3}",port) is not None,"CURRENT_COM_REQUIRED")
-    device=select_port(list_ports,port,op)
-    serial_hex=re.sub(r"[:-]","",device["serial"] or "").lower()
-    need((old_meta is not None and device==old_meta) or serial_hex==mac.hex(),"RX_CURRENT_BOOT_DEVICE_BINDING")
+    device,previous_boot,last_stop=port_collision_prior(base,mac,op,parser)
+    port=device["port"]
+    need(select_port(list_ports,port,op)==device,"RX_PASS_DEVICE_CHANGED")
+    progress("RX PASS retained on "+port+"; short current-state confirmation, NO RESET")
     boot,parts,status,transition,local,ack,commands=rx_command_runtime(device,serial,list_ports,op,parser,private)
+    need(boot==previous_boot,"RX_PASS_BOOT_CHANGED")
     need(select_port(list_ports,port,op)==device,"RX_CONTINUATION_DEVICE_CHANGED")
     evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=False,boot_record=None,local_boot_state=None,rx_boot_zero=None,current_boot_bound=True,current_boot_matches_original=boot==old_boot["boot"],retained_original_boot_zero=True,retained_original_boot_state={k:v for k,v in old_local.items() if k!="boot"},safe_closed=True,current_disarmed=True,local_end_state={k:v for k,v in local.items() if k!="boot"},local_transition_state={k:v for k,v in transition.items() if k!="boot"},end_ack=ack,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=port,status_parts=len(parts),boot_id_private=True,status_source="command_driven_pre_end_closed_and_current_disarmed",original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"],raw=ident(private/"RX.runtime.raw"),command_recovery=commands)
     result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],last_stop_terminal=last_stop,runtime=evidence,port=port)
@@ -602,12 +644,12 @@ def main():
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
     base=Path(a.base).resolve()
     repos={"RX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7]),"TX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])}
-    out=base/("TASK004_I2_DEPLOY_SIMPLE_COMMAND_RECOVERY" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
+    out=base/("TASK004_I2_DEPLOY_SIMPLE_TX_PORT_RECOVERY" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
     archive=out.with_suffix(".zip")
     need(not archive.exists() and not archive.is_symlink(),"RUN_EXISTS")
     out.mkdir(exist_ok=False)
     private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="COMMAND_RECOVERY_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
+    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="TX_PORT_RECOVERY_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
     stage="CHECK_FILES";rc=1
     try:
         progress("Checking retained RX evidence and TX app/tool" if a.continue_tx else "Checking accepted app files and installed tools")
@@ -669,11 +711,13 @@ def main():
             size,digest,end,chip,_,baud,version=APPS[role]
             row=report["roles"][role]=dict(status="STOP",app_sha256=digest,bytes=size,build=HEADS[role],write_invocations=0)
             print("Put "+role+" into manual download mode; close serial monitors. Do not reset the other board.",flush=True)
-            port=input("Current "+role+" COM (e.g. COM3): ").strip().upper()
-            need(re.fullmatch(r"COM[1-9][0-9]{0,3}",port) is not None,"CURRENT_COM_REQUIRED")
-            dev=select_port(list_ports,port,op)
             if role=="TX":
+                port,dev=select_tx_port(list_ports,op,rx_bound)
                 need(port!=rx_bound["port"] and dev["location"]!=rx_bound["location"],"RX_TX_PORT_COLLISION")
+            else:
+                port=input("Current RX COM (e.g. COM3): ").strip().upper()
+                need(re.fullmatch(r"COM[1-9][0-9]{0,3}",port) is not None,"CURRENT_COM_REQUIRED")
+                dev=select_port(list_ports,port,op)
             app_check(apps[role],role)
             need(select_port(list_ports,port,op)==dev,"PORT_CHANGED")
             if role=="TX":need(select_port(list_ports,rx_bound["port"],op)==rx_bound,"RX_RUNTIME_DEVICE_CHANGED")
