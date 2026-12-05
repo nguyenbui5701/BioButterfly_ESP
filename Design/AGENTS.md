@@ -1,11 +1,11 @@
 # BioButterfly_ESP — AGENT ENTRYPOINT
 
-**Status:** RULES_DRAFT for full product; TASK-001 functional bench acceptance recorded 2026-12-01. **Last update:** 2026-12-05. **Baseline extension:** owner-supplied real STL/Gerber/ESP-NOW plan.  
+**Status:** RULES_DRAFT for full product; TASK-001 functional bench acceptance recorded 2026-12-01. **Last update:** 2026-12-06. **Baseline extension:** owner-supplied real STL/Gerber/ESP-NOW plan.  
 **Read this file FIRST in every new AI working session.** All paths are relative to repository root.
 
-## Current Owner directive — personal deployment (2026-12-05)
+## Current Owner directive — FUNCTIONAL CONTROL FIRST V1 (2026-12-06)
 
-**Read [05_AI_WORK_RULES.md §12](05_AI_WORK_RULES.md#12-owner-approved-personal-deployment-policy--2026-12-05) first for all personal USB-only ESP32 deployments.** It supersedes older administrative deployment procedures in this file and Task history, not technical safety or hardware gates. TASK-004 active scope is one simplified launcher implementation under §39; original/R1/R2/R2-R1 deployment attempts closed; I2 offline acceptance retained, actual deployment not accepted, new plain Owner GO required after launcher review. No new target builds or hardware actions in implementation scope. I3/servo/PCB/2S/merge HELD. Read [TASK-004 §39](../Task/TASK-004-tx-rx-virtual-bench.md#39-owner-directive--personal-i2-deployment-replacement--2026-12-05) as current authority; earlier details below are history.
+**Read [Design/24 — Functional Control First V1](24_FUNCTIONAL_CONTROL_FIRST_V1.md) and [TASK-004 §50](../Task/TASK-004-tx-rx-virtual-bench.md#50-owner-go--functional-control-first-v1--2026-12-06) first.** Owner approved integrated software design, implementation and focused host checks; final two target builds conditional on source PASS. TX/RX power-on autonomous, persistent calibration, RX-authoritative virtual control and optional read-only viewer independent of embedded control. Previous I2 deployment accepted only for prior binaries; old I3 runner HELD. No hardware execution, flash, servo/PCB/2S/flight/merge now. Design/23 baseline superseded only by explicit Design/24 CR. Frozen safety/security retained. [PERSONAL_DEPLOYMENT_SIMPLE §12](05_AI_WORK_RULES.md#12-owner-approved-personal-deployment-policy--2026-12-05) continues to govern personal deployment after one plain Owner GO for exact new artifacts. Older status/authorization text is historical.
 
 ## 1. Select exactly one working role
 
