@@ -1,0 +1,352 @@
+"""TASK-004 section 39: personal USB-only deployment, no historical wrappers.
+One official esptool write invocation per board; RX runtime gates TX.
+No build, standalone identity connection, support-image write, retry or I3.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+import zipfile
+
+RX="ded169f05c45ddfba8af470239d025de0beb489e"
+TX="ae3fca660d1dcb165e7fa25c85c16bc69102da9f"
+HEADS={"RX":RX,"TX":TX}
+E=Path("experiments/flight_virtual_bench")
+APPS={"RX":(747520,"6045dcecb5a82d502c195ff225d3fd92dc9405faf7b16e05da4bdcd65dfd8233",0xc7000,"esp32c3","COM3",115200,"4.5.1"),
+      "TX":(766768,"244e6c6c8e12b051d76a636e16ede299eb64de73c30888bdead123d9ec4a886f",0xcc000,"esp32","COM5",57600,"4.8.1")}
+MAX_RAW=1024*1024
+
+def need(ok,why):
+    if not ok:raise ValueError(why)
+def ident(p):
+    return dict(bytes=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+def write(p,v):
+    with p.open("x",encoding="utf-8") as f:
+        json.dump(v,f,indent=2,sort_keys=True);f.write("\n");f.flush();os.fsync(f.fileno())
+def git(repo,*args):
+    return subprocess.check_output(["git","-C",str(repo),*args],timeout=30).decode().strip()
+def blob(b):
+    return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+def progress(s):
+    print("[I2] "+s,flush=True)
+def mac_from_config(data,role):
+    name=role.lower().encode()+b"_mac"
+    matches=re.findall(rb"\b"+name+rb"\s*\[\s*(?:6)?\s*\]\s*=\s*\{([^{}]*)\}",data)
+    need(len(matches)==1,"PRIVATE_MAC_SCHEMA")
+    values=matches[0].strip().rstrip(b",").split(b",")
+    need(len(values)==6 and all(re.fullmatch(rb"\s*(?:0[xX][0-9a-fA-F]{1,2}|[0-9]{1,3})\s*",x) for x in values),"PRIVATE_MAC_SHAPE")
+    ints=[int(x.strip(),16 if x.strip().lower().startswith(b"0x") else 10) for x in values]
+    need(all(0<=n<=255 for n in ints) and any(ints) and not ints[0]&1,"PRIVATE_MAC_INVALID")
+    return bytes(ints)
+def app_check(path,role):
+    size,digest,end,*_=APPS[role]
+    need(path.is_file() and not path.is_symlink() and ident(path)==dict(bytes=size,sha256=digest),"APP_IDENTITY_"+role)
+    need(65536+((size+4095)//4096)*4096==end,"APP_RANGE_"+role)
+def identity(meta):
+    need(set(meta)=={"port","vid","pid","serial","location","interface"},"PORT_METADATA")
+    need(bool(re.fullmatch(r"COM[1-9][0-9]{0,3}",meta["port"].upper())) and type(meta["vid"]) is int and 0<meta["vid"]<=65535 and type(meta["pid"]) is int and 0<meta["pid"]<=65535,"PORT_USB_IDENTITY")
+    need(isinstance(meta["location"],str) and bool(meta["location"]),"PORT_USB_LOCATION")
+    need(all(meta[k] is None or isinstance(meta[k],str) and bool(meta[k]) for k in ("serial","interface")),"PORT_USB_FIELDS")
+def tool_env():
+    env={k:v for k,v in os.environ.items() if k.upper() not in ("PYTHONPATH","PYTHONHOME","PYTHONSTARTUP") and not k.upper().startswith("ESPTOOL_")}
+    env.update(PYTHONDONTWRITEBYTECODE="1",PYTHONUTF8="1")
+    return env
+
+def verify_write(raw,role):
+    s=raw.decode("utf-8",errors="replace").replace("\r","\n")
+    size,digest,end,*_=APPS[role]
+    ranges=[(int(a,16),int(b,16)) for a,b in re.findall(r"Flash will be erased from (0x[0-9a-fA-F]+) to (0x[0-9a-fA-F]+)",s)]
+    writes=[(int(n),int(a,16)) for n,a in re.findall(r"Wrote (\d+) bytes(?: \(\d+ compressed\))? at (0x[0-9a-fA-F]+)",s)]
+    need(ranges==[(0x10000,end-1)],"WRITE_ERASE_RANGE")
+    need(writes==[(size,0x10000)],"WRITE_BYTE_COUNT")
+    need(s.count("Hash of data verified.")==1,"WRITE_HASH_VERIFICATION")
+    need(s.count("TASK004_SAME_CONNECTION_GUARD_PASS")==1,"WRITE_DEVICE_GUARD")
+    return dict(bytes=size,offset=0x10000,erase_range=[0x10000,end],sectors=(end-0x10000)//4096,tool_data_hash_verified=True,same_connection_device_guard=True)
+CHILD=r"""
+import hashlib,json,os,re,sys
+from pathlib import Path
+q=json.loads(sys.stdin.read())
+sys.path.insert(0,q["module_parent"])
+import esptool
+def need(x,why="CHILD_SCOPE"):
+    if not x:
+        print("TASK004_CHILD_STOP="+why,flush=True)
+        raise RuntimeError(why)
+need(str(Path(esptool.__file__).resolve())==q["module_file"],"MODULE_ORIGIN")
+need(esptool.__version__==q["version"],"MODULE_VERSION")
+need(q["role"] in ("RX","TX"))
+expected=bytes.fromhex(q["mac"])
+def device(esp):
+    need(not esp.secure_download_mode,"SECURE_DOWNLOAD_MODE")
+    need(esp.CHIP_NAME==("ESP32-C3" if q["role"]=="RX" else "ESP32"),"DEVICE_CHIP")
+    desc=esp.get_chip_description()
+    need(bool(re.fullmatch(r"ESP32-C3 \(revision v0\.4\)" if q["role"]=="RX" else r"ESP32-D0WD-V3 \(revision v3\.1\)",desc)),"DEVICE_REVISION")
+    need(bytes(esp.read_mac())==expected,"PRIVATE_MAC_MISMATCH")
+    # JEDEC capacity byte: 0x16 = 4 MiB. No flash content read.
+    need(((esp.flash_id()>>16)&255)==0x16,"DEVICE_FLASH_CAPACITY")
+    need(str(esp._port.port).upper()==q["port"].upper(),"DEVICE_PORT")
+base=["--chip",q["chip"],"--port",q["port"],"--baud",str(q["baud"]),"--before","no_reset","--after","no_reset"]
+original=esptool.write_flash
+called=False
+def guarded_write(esp,args):
+    global called
+    need(not called,"WRITE_REENTRY")
+    called=True
+    device(esp)
+    need(args.operation=="write_flash" and args.before==args.after=="no_reset","WRITE_OPERATION")
+    need(args.flash_mode=="dio" and args.flash_freq=="40m" and args.flash_size=="4MB","WRITE_FLASH_PARAMETERS")
+    need(not args.force and not args.erase_all and not args.encrypt and not args.encrypt_files,"WRITE_PROHIBITED_FLAGS")
+    need(len(args.addr_filename)==1,"WRITE_IMAGE_COUNT")
+    offset,f=args.addr_filename[0]
+    need(offset==65536 and Path(f.name).resolve()==Path(q["app"]).resolve(),"WRITE_APP_ADDRESS")
+    f.seek(0);b=f.read();f.seek(0)
+    need(len(b)==q["bytes"] and hashlib.sha256(b).hexdigest()==q["sha256"],"WRITE_APP_BYTES")
+    need(q["end"]==65536+((len(b)+4095)//4096)*4096,"WRITE_APP_RANGE")
+    print("TASK004_SAME_CONNECTION_GUARD_PASS",flush=True)
+    return original(esp,args)
+esptool.write_flash=guarded_write
+esptool.main(base+["write_flash","-z","--flash_mode","dio","--flash_freq","40m","--flash_size","4MB","0x10000",q["app"]])
+"""
+
+def enumerate_ports(list_ports):
+    return [dict(port=p.device,vid=p.vid,pid=p.pid,serial=p.serial_number,location=p.location,interface=p.interface) for p in list_ports.comports()]
+def select_port(list_ports,port,op):
+    a=[p for p in enumerate_ports(list_ports) if p["port"].upper()==port.upper()]
+    need(len(a)==1,"PORT_NOT_UNIQUE")
+    op.identity(a[0])
+    return a[0]
+def topology(list_ports,bound):
+    a=[p for p in enumerate_ports(list_ports) if p["location"]==bound["location"]]
+    need(len(a)<=1,"USB_TOPOLOGY_AMBIGUOUS")
+    if not a:return None
+    m=a[0]
+    need(m["vid"]==bound["vid"] and (not m["serial"] or not bound["serial"] or m["serial"]==bound["serial"]),"USB_TOPOLOGY_SUBSTITUTED")
+    return m
+def runtime(role,device,serial,list_ports,op,parser,private):
+    # Capture while operator performs ONE normal reset. No reset via DTR/RTS.
+    # On USB CDC disappearance, at most one re-open on the same USB topology.
+    # A missing fresh boot record is STOP; never reconstruct a lost record.
+    def opened(m):
+        op.identity(m)
+        s=serial.Serial(port=None,baudrate=115200,timeout=0,write_timeout=1,exclusive=True)
+        s.dtr=False;s.rts=False;s.port=m["port"];s.open()
+        try:need(select_port(list_ports,m["port"],op)==m and not s.dtr and not s.rts,"RUNTIME_OPEN_IDENTITY")
+        except BaseException:s.close();raise
+        return s
+    m=topology(list_ports,device);need(m is not None,"RUNTIME_USB_MISSING")
+    s=opened(m);reopens=0;buf=b"";total=0;boot=None;local=None;banner=False;status=False;sent=False;after_status=None
+    expected=("ROLE="+role+" FC_LINK_V1 ready=1 build="+HEADS[role]+" sdk=v4.4.7-dirty channel_ok=1 encrypted=1 key_ready=1 BENCH_ONLY=1").encode()
+    parts={};boot_record=None;local_record=None;status_record=None;deadline=time.monotonic()+90
+    print("NORMAL RESET "+role+" ONCE NOW: "+("release BOOT; press RESET once" if role=="RX" else "hold B2, press EN once, release B2; do not press B4 or BOOT"),flush=True)
+    try:
+        with (private/(role+".runtime.raw")).open("xb") as raw:
+            while time.monotonic()<deadline:
+                current=topology(list_ports,device)
+                if current!=m:
+                    if s is not None:s.close();s=None
+                    if current is not None:
+                        need(reopens==0,"RUNTIME_REOPEN_LIMIT")
+                        need(not buf,"RUNTIME_PARTIAL_AT_REENUM")
+                        s=opened(current);m=current;reopens+=1
+                    else:time.sleep(.02);continue
+                if s is None:
+                    if current is None:time.sleep(.02);continue
+                    need(reopens==0 and not buf,"RUNTIME_REOPEN_LIMIT")
+                    s=opened(current);m=current;reopens+=1
+                try:b=s.read(8192)
+                except (OSError,serial.SerialException):
+                    if topology(list_ports,device)!=m:
+                        s.close();s=None;time.sleep(.02);continue
+                    raise
+                if b:
+                    raw.write(b);raw.flush();total+=len(b);need(total<=MAX_RAW,"RUNTIME_RAW_BOUND")
+                    buf+=b
+                    while b"\n" in buf:
+                        line,buf=buf.split(b"\n",1);line=line.rstrip(b"\r")
+                        need(len(line)<=4096,"RUNTIME_LINE_BOUND")
+                        if b"FC_FAULT" in line or b"FC_COMMAND_BLOCKED" in line:raise ValueError("RUNTIME_TARGET_FAULT")
+                        if line.startswith(b"ROLE="):
+                            need(line==expected,"RUNTIME_BANNER_MISMATCH")
+                            banner=True
+                        elif line.startswith(b"FC_"):
+                            need(banner,"RUNTIME_PROTOCOL_BEFORE_BANNER")
+                            tag,d=parser.parse(line.decode("ascii"),role)
+                            if tag=="FC_OBS_BOOT":
+                                need(boot is None,"RUNTIME_MULTIPLE_BOOTS");boot=d["boot"];boot_record={k:v for k,v in d.items() if k!="boot"}
+                            elif tag=="FC_OBS_LOCAL":
+                                need(role=="RX" and boot is not None and d["boot"]==boot and d["event"]=="boot" and d["phase"]==d["session"]==d["generation"]==d["enable"]==0 and d["mode"]==0 and d["requested"]==d["effective"]==(0,0),"RUNTIME_RX_SAFE_BOOT")
+                                need(local is None,"RUNTIME_MULTIPLE_LOCAL_BOOT");local=True;local_record={k:v for k,v in d.items() if k!="boot"}
+                            elif tag=="FC_STATUS":
+                                need(sent and not status and d["phase"]==d["fault"]==d["pending"]==d["trace_overflow"]==d["scheduled"]==d["sent"]==0,"RUNTIME_CLOSED_STATUS")
+                                expected_parts={("FC_OBS_LOG",0),("FC_OBS_INGRESS",0),("FC_OBS_AUTH",0),("FC_OBS_EMIT_STATUS",0)}|{("FC_OBS_KIND",j) for j in range(1,7)}|({("FC_OBS_TICK",0)} if role=="RX" else set())
+                                need(set(parts)==expected_parts,"RUNTIME_STATUS_GROUP")
+                                a=parts[("FC_OBS_AUTH",0)];e=parts[("FC_OBS_EMIT_STATUS",0)];i=parts[("FC_OBS_INGRESS",0)]
+                                need(a["phase"]==a["pending"]==a["saturated"]==e["pending"]==e["stored"]==e["active"]==e["overflow"]==i["pending"]==i["dropped"]==i["saturated"]==0,"RUNTIME_PENDING_OR_FAULT")
+                                need(sum(v for j in range(1,7) for v in parts[("FC_OBS_KIND",j)]["values"])==a["auth"],"RUNTIME_AUTH_CONSERVATION")
+                                if role=="RX":
+                                    t=parts[("FC_OBS_TICK",0)];need(t["calls"]>0 and t["max_us"]<=10000 and t["over"]==t["reversal"]==t["terminal"]==0,"RUNTIME_TICK_FAULT")
+                                status=True;status_record=d;after_status=time.monotonic()
+                            else:
+                                need(sent and not status and tag in ("FC_OBS_LOG","FC_OBS_INGRESS","FC_OBS_AUTH","FC_OBS_EMIT_STATUS","FC_OBS_KIND","FC_OBS_TICK") and d["boot"]==boot,"RUNTIME_UNEXPECTED_PROTOCOL")
+                                key=(tag,d["kind"] if tag=="FC_OBS_KIND" else 0);need(key not in parts,"RUNTIME_DUPLICATE_STATUS_PART");parts[key]=d
+                        elif banner and line:raise ValueError("RUNTIME_UNEXPECTED_LINE")
+                    need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
+                if banner and boot and (role=="TX" or local) and not sent:
+                    need(s.write(b"status\n")==7,"RUNTIME_STATUS_WRITE")
+                    sent=True
+                    write(private/(role+".status_sent.json"),{"command":"status","bytes":7})
+                if status and time.monotonic()-after_status>=1 and not buf:
+                    need(topology(list_ports,device)==m and not s.dtr and not s.rts,"RUNTIME_FINAL_IDENTITY")
+                    write(private/(role+".runtime_device.private.json"),m)
+                    return dict(exact_banner=True,banner=expected.decode("ascii"),fresh_boot=True,boot_record=boot_record,local_boot_state=local_record,safe_closed=True,rx_boot_zero=(True if role=="RX" else None),status_group_complete=True,closed_status=status_record,status_diagnostics={k+":"+str(j):{a:b for a,b in v.items() if a!="boot"} for (k,j),v in parts.items()},fault_observed=False,usb_reopens=reopens,port=m["port"],raw=ident(private/(role+".runtime.raw")),status_parts=len(parts),boot_id_private=True)
+                time.sleep(.01)
+    finally:
+        if s is not None:s.close()
+    raise ValueError("RUNTIME_ADMISSION_TIMEOUT")
+
+def check_write_identity(raw,role,expected):
+    s=raw.decode("utf-8",errors="replace").replace("\r","\n")
+    need("esptool.py v"+APPS[role][6] in s,"TOOL_VERSION_LOG")
+    desc=r"Chip is ESP32-C3 \(revision v0\.4\)" if role=="RX" else r"Chip is ESP32-D0WD-V3 \(revision v3\.1\)"
+    need(re.search(desc,s) is not None,"CHIP_REVISION_LOG")
+    macs=re.findall(r"(?im)^MAC:\s*([0-9a-f]{2}(?::[0-9a-f]{2}){5})\s*$",s)
+    need(bool(macs) and all(bytes.fromhex(x.replace(":",""))==expected for x in macs),"DEVICE_MAC_LOG")
+def failure_text(raw):
+    # Public diagnostics are deliberately allowlisted; raw output stays local.
+    s=raw.decode("utf-8",errors="replace")
+    for phrase in ("No serial data received","Failed to connect","Invalid head of packet","Wrong boot mode","Could not open","PermissionError","Timed out"):
+        if phrase.lower() in s.lower():return phrase
+    m=re.findall(r"(?m)^TASK004_CHILD_STOP=([A-Z0-9_]{3,60})\s*$",s)
+    return m[-1] if m else "See private write log"
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--base",default=r"D:\Vibecode\biobutterfly")
+    p.add_argument("--source",required=True,help="Git commit of this launcher (run record only)")
+    p.add_argument("--owner-go",action="store_true",help="Owner approved USB-only run and RX risk")
+    a=p.parse_args()
+    need(a.owner_go,"OWNER_GO_REQUIRED")
+    need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
+    base=Path(a.base).resolve()
+    repos={"RX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7]),"TX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])}
+    out=base/"TASK004_I2_DEPLOY_SIMPLE"
+    archive=out.with_suffix(".zip")
+    need(not archive.exists() and not archive.is_symlink(),"RUN_EXISTS")
+    out.mkdir(exist_ok=False)
+    private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
+    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0)
+    stage="CHECK_FILES";rc=1
+    try:
+        progress("Checking accepted app files and installed tools")
+        apps={k:w/E/".pio/build"/("fcl_"+k.lower())/"firmware.bin" for k,w in repos.items()}
+        for k,w in repos.items():
+            need(git(w,"rev-parse","HEAD")==HEADS[k],"BUILD_HEAD_"+k)
+            app_check(apps[k],k)
+        # Read the existing private role mapping only; never expose it.
+        configs={k:(w/E/"include/local_config.h").read_bytes() for k,w in repos.items()}
+        need(configs["RX"]==configs["TX"],"PRIVATE_PAIR_MISMATCH")
+        # Use the already accepted build receipt's private MAC mapping pin.
+        # Read just these two records and the referenced receipt; no old
+        # qualification, build, artifact inventory or ledger traversal.
+        root=Path(git(repos["RX"],"rev-parse","--path-format=absolute","--git-common-dir"))/"task004_private"
+        admitted=root/"OBS3_MEM1_RX1_ONE_USE"
+        ctx=json.loads((admitted/"context.json").read_bytes())
+        receipt=json.loads((admitted/"receipt.json").read_bytes())
+        need(ctx["head"]==receipt["head"]==RX and Path(ctx["repo"]).resolve()==repos["RX"].resolve() and receipt["admission_sha256"]=="cfbd41efa6855f3810cf990e58c10afe115759406bc1b3e5ac04976afeddb2ce","ACCEPTED_PRIVATE_BINDING")
+        prior=Path(ctx["prior"])/E/"evidence/local/I1_R2/receipt.json"
+        raw=prior.read_bytes()
+        need(hashlib.sha256(raw).hexdigest()==receipt["prior_receipt_sha256"],"ACCEPTED_PRIVATE_RECEIPT")
+        pin=json.loads(raw)["private_hashes"]["include/local_config.h"]
+        need(all(hashlib.sha256(b).hexdigest()==pin for b in configs.values()),"ACCEPTED_DEVICE_MAPPING")
+        macs={k:mac_from_config(configs[k],k) for k in APPS}
+        need(macs["RX"]!=macs["TX"],"PRIVATE_PAIR_COLLISION")
+        parser_dir=repos["RX"]/E/"test/obs_cr"
+        for name,pin in (("obs_runtime.py","19bbc3cffb4b6de807e6f76b52346ce986924a04"),("obs_archive.py","cf42483f2be55c01b7d39bc4c1695732dd3a002a")):
+            f=parser_dir/name
+            need(not f.is_symlink() and blob(f.read_bytes())==pin,"RUNTIME_PARSER_PIN")
+        sys.path.insert(0,str(parser_dir));import obs_runtime as parser
+        sys.path.pop(0)
+        import serial
+        from serial.tools import list_ports
+        op=SimpleNamespace(identity=identity)
+        rx_module=(Path(ctx["core"])/"packages/tool-esptoolpy/esptool/__init__.py").resolve()
+        # Resolve the already-installed standalone TX package in the same
+        # Python environment used for flashing; do not install anything.
+        origin=subprocess.check_output([sys.executable,"-B","-X","utf8","-c","import importlib.util; print(importlib.util.find_spec('esptool').origin)"],cwd=str(Path(sys.executable).parent),env=tool_env(),timeout=30).decode().strip()
+        modules={"RX":rx_module,"TX":Path(origin).resolve()}
+        for k,f in modules.items():
+            need(f.is_file() and f.name=="__init__.py" and f.parent.name=="esptool","TOOL_MODULE_"+k)
+        need(ident(rx_module.parent.parent/"esptool.py")["sha256"]=="a0fd5aa56a85907d137f945cbd777f1d581677cb846319fb1234af021e676753","RX_TOOL_SCRIPT")
+        # The accepted TX installed package inventory is small (53 files).
+        folder=modules["TX"].parent
+        files={x.relative_to(folder).as_posix():ident(x) for x in sorted(folder.rglob("*")) if x.is_file() and "__pycache__" not in x.parts}
+        need(hashlib.sha256(json.dumps(files,sort_keys=True,separators=(",",":")).encode()).hexdigest()=="684cbb6d4327a2085e13279d853d77cca187463c242b1eb0ef2a40c46719fd1a","TX_TOOL_PACKAGE")
+        print("USB ONLY. No servo/actuator/PCB/2S. Neutral sticks, buttons released. RX single app slot, no full backup or guaranteed rollback; current security/layout unknown.",flush=True)
+        rx_bound=None
+        for role in ("RX","TX"):
+            if role=="TX":
+                need(report["roles"]["RX"]["status"]=="PASS" and rx_bound is not None,"RX_RUNTIME_REQUIRED")
+                need(select_port(list_ports,rx_bound["port"],op)==rx_bound,"RX_RUNTIME_DEVICE_CHANGED")
+            stage=role+"_SELECT_COM"
+            size,digest,end,chip,_,baud,version=APPS[role]
+            row=report["roles"][role]=dict(status="STOP",app_sha256=digest,bytes=size,build=HEADS[role],write_invocations=0)
+            print("Put "+role+" into manual download mode; close serial monitors. Do not reset the other board.",flush=True)
+            port=input("Current "+role+" COM (e.g. COM3): ").strip().upper()
+            need(re.fullmatch(r"COM[1-9][0-9]{0,3}",port) is not None,"CURRENT_COM_REQUIRED")
+            dev=select_port(list_ports,port,op)
+            if role=="TX":
+                need(port!=rx_bound["port"] and dev["location"]!=rx_bound["location"],"RX_TX_PORT_COLLISION")
+            app_check(apps[role],role)
+            need(select_port(list_ports,port,op)==dev,"PORT_CHANGED")
+            if role=="TX":need(select_port(list_ports,rx_bound["port"],op)==rx_bound,"RX_RUNTIME_DEVICE_CHANGED")
+            row["port"]=port
+            stage=role+"_WRITE"
+            q=dict(role=role,module_parent=str(modules[role].parent.parent),module_file=str(modules[role]),version=version,mac=macs[role].hex(),port=port,chip=chip,baud=baud,app=str(apps[role]),bytes=size,sha256=digest,end=end)
+            progress(role+" official esptool "+version+" connect + app-only write; normal synchronization")
+            path=private/(role+".write.log")
+            row["write_invocations"]=1;report["write_invocations"]+=1
+            try:
+                with path.open("xb") as log:
+                    proc=subprocess.run([sys.executable,"-B","-X","utf8","-u","-c",CHILD],input=json.dumps(q).encode(),stdout=log,stderr=subprocess.STDOUT,cwd=str(Path(sys.executable).parent),env=tool_env(),timeout=300 if role=="RX" else 600,check=False)
+                    row["write_exit"]=proc.returncode
+            finally:
+                if path.is_file():
+                    row["write_log"]=ident(path)
+                    raw=path.read_bytes()
+                    row["same_connection_guard_seen"]=b"TASK004_SAME_CONNECTION_GUARD_PASS" in raw
+                    if row.get("write_exit")!=0:row["diagnostic"]=failure_text(raw)
+            need(row.get("write_exit")==0,"WRITE_EXIT_"+role)
+            check_write_identity(raw,role,macs[role])
+            row["write"]=verify_write(raw,role)
+            progress(role+" write verified; normal reset and fresh safe runtime")
+            stage=role+"_RUNTIME"
+            row["runtime"]=runtime(role,dev,serial,list_ports,op,parser,private)
+            row["status"]="PASS"
+            if role=="RX":rx_bound=json.loads((private/"RX.runtime_device.private.json").read_bytes())
+            progress(role+" PASS")
+        stage="FINAL_DEVICE_CHECK"
+        for role in ("RX","TX"):
+            meta=json.loads((private/(role+".runtime_device.private.json")).read_bytes())
+            need(select_port(list_ports,meta["port"],op)==meta,"FINAL_RUNTIME_DEVICE_CHANGED")
+        report["status"]="I2_DEPLOYMENT_PASS_I3_HELD";rc=0
+    except BaseException as exc:
+        report["stage"]=stage
+        msg=str(exc)
+        report["failure"]=msg if re.fullmatch(r"[A-Z0-9_]{3,90}",msg) else type(exc).__name__
+        progress("STOP: "+stage+" / "+report["failure"])
+        for role,row in report["roles"].items():
+            if "diagnostic" in row:progress(role+": "+row["diagnostic"])
+    finally:
+        report["exit"]=rc
+        report["raw_logs"]={f.name:ident(f) for f in private.glob("*") if f.is_file() and (f.suffix==".raw" or f.suffix==".log")}
+        write(out/"terminal.json",report)
+        with zipfile.ZipFile(archive,"x",zipfile.ZIP_DEFLATED) as z:z.write(out/"terminal.json","terminal.json")
+        progress(report["status"]+" | "+str(archive))
+        progress("Raw logs private. I3 HELD. No automatic reflash.")
+    return rc
+if __name__=="__main__":raise SystemExit(main())
