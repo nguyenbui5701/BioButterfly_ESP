@@ -242,6 +242,9 @@ def rx_status_part(parts,tag,d,boot):
 
 def rx_status_check(parts,d):
     need(d["phase"]==d["fault"]==d["pending"]==d["trace_overflow"]==d["scheduled"]==d["sent"]==0,"RUNTIME_CLOSED_STATUS")
+    rx_diagnostics_check(parts)
+
+def rx_diagnostics_check(parts):
     need(set(parts)==RX_PARTS,"RUNTIME_STATUS_GROUP")
     a=parts[("FC_OBS_AUTH",0)];e=parts[("FC_OBS_EMIT_STATUS",0)];i=parts[("FC_OBS_INGRESS",0)]
     need(a["phase"]==a["pending"]==a["saturated"]==e["pending"]==e["stored"]==e["active"]==e["overflow"]==i["pending"]==i["dropped"]==i["saturated"]==0,"RUNTIME_PENDING_OR_FAULT")
@@ -317,12 +320,63 @@ def original_rx(base,mac,parser):
     meta=json.loads(meta_path.read_bytes()) if meta_path.is_file() else None
     return row,boot,local,parts,status,meta,old["raw_logs"],ident(folder/"terminal.json")
 
-def observe_rx_status(device,boot,serial,list_ports,op,parser,private):
-    # One normal-mode open; no reset, no re-open, no retry. A quiet boundary
-    # separates the old incomplete group from the one new status request.
+def previous_status(base,boot,parser):
+    # Only the latest stopped continuation, not a replay of old qualification.
+    folder=base/"TASK004_I2_DEPLOY_SIMPLE_CONTINUE_TX"
+    archive=folder.with_suffix(".zip")
+    need(ident(archive)=={"bytes":432,"sha256":"3e1d4f0aa3ced290c130db628b5dc7fe17edd7d13b0f40c0508d6510e7e9fbda"},"RX_PREVIOUS_STOP_ARCHIVE")
+    terminal=(folder/"terminal.json").read_bytes()
+    with zipfile.ZipFile(archive) as z:
+        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==terminal,"RX_PREVIOUS_STOP_TERMINAL")
+    old=json.loads(terminal)
+    need(old["source"]=="b637fe7bf8233dec467800c627e7eec5bcf6cfca" and old["status"]=="STOP" and old["failure"]=="RX_FC_STATUS_INCOMPLETE" and old["write_invocations"]==0 and not old["roles"],"RX_PREVIOUS_STOP")
+    p=folder/"PRIVATE_DO_NOT_SHARE"/"RX.status.raw"
+    need(ident(p)==old["raw_logs"]["RX.status.raw"],"RX_PREVIOUS_RAW_IDENTITY")
+    lines=p.read_bytes().split(b"\n");prefix=lines.pop()
+    need(prefix==b"FC_STATUS role=RX phase=0 scheduled=0 skipped=0 sent=0 mac_ok=0 ","RX_PREVIOUS_TAIL_PREFIX")
+    parts={}
+    for line in lines:
+        tag,d=parser.parse(line.rstrip(b"\r").decode("ascii"),"RX")
+        rx_status_part(parts,tag,d,boot)
+    rx_diagnostics_check(parts)
+    return prefix,parts
+
+def partial_status(buf):
+    # No invented newline or missing values; just recognize an exact grammar
+    # prefix before sending the read-only output stimulus.
+    start=b"FC_STATUS role=RX "
+    if not buf.startswith(start) or len(buf)>4096:return False
+    fields=("phase","scheduled","skipped","sent","mac_ok","invalid","pause","max_loop","trace_overflow","fault","pending")
+    tokens=buf[len(start):].split(b" ")
+    if len(tokens)>len(fields):return False
+    for i,token in enumerate(tokens):
+        key=fields[i].encode()+b"="
+        last=i==len(tokens)-1
+        if last and key.startswith(token):continue
+        if not token.startswith(key):return False
+        value=token[len(key):]
+        if re.fullmatch(rb"[0-9]*" if last else rb"[0-9]+",value) is None:return False
+        if value:
+            if fields[i] in ("phase","scheduled","sent","trace_overflow","fault","pending") and int(value)!=0:return False
+            if fields[i]=="max_loop" and int(value)>10:return False
+    return True
+
+def observe_rx_status(device,boot,serial,list_ports,op,parser,private,prior):
+    # One normal-mode open and one status request; no reset or retry.
     s=serial.Serial(port=None,baudrate=115200,timeout=0,write_timeout=1,exclusive=True)
     s.dtr=False;s.rts=False;s.port=device["port"]
     parts={};status=None;buf=b"";total=0
+    prefix,old_parts=prior
+    old_tail=False;started=False;info_sent=False;info_seen=False
+    def consume_old(line):
+        # Only the exact suffix of the known prior partial record can be
+        # segregated. It is never evidence for the fresh status group.
+        nonlocal old_tail
+        need(not old_tail and not started and line.startswith(b"invalid="),"RX_UNEXPECTED_PRIOR_TAIL")
+        tag,d=parser.parse((prefix+line).decode("ascii"),"RX")
+        need(tag=="FC_STATUS","RX_PRIOR_TAIL_TAG");rx_status_check(old_parts,d)
+        old_tail=True
+        progress("RX previous status tail isolated (not used for acceptance)")
     try:
         s.open()
         need(select_port(list_ports,device["port"],op)==device and not s.dtr and not s.rts,"RX_CONTINUATION_DEVICE_CHANGED")
@@ -332,36 +386,61 @@ def observe_rx_status(device,boot,serial,list_ports,op,parser,private):
                 need(time.monotonic()<limit,"RX_PRE_STATUS_NOT_QUIET")
                 b=s.read(8192)
                 if b:
-                    raw.write(b);raw.flush()
-                    # No old group, unexpected reboot or fault can be mixed in.
-                    raise ValueError("RX_PRE_STATUS_UNEXPECTED_BYTES")
+                    raw.write(b);raw.flush();total+=len(b);need(total<=MAX_RAW,"RUNTIME_RAW_BOUND")
+                    buf+=b;quiet=time.monotonic()+0.5
+                    while b"\n" in buf:
+                        line,buf=buf.split(b"\n",1)
+                        consume_old(line.rstrip(b"\r"))
+                    need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
                 time.sleep(.01)
+            need(not buf,"RX_PRIOR_TAIL_INCOMPLETE")
+            need(select_port(list_ports,device["port"],op)==device and not s.dtr and not s.rts,"RX_CONTINUATION_DEVICE_CHANGED")
             need(s.write(b"status\n")==7,"RUNTIME_STATUS_WRITE")
             write(private/"RX.status_sent.json",{"command":"status","bytes":7})
             progress("RX status requested; waiting for 11 diagnostic records + FC_STATUS")
-            deadline=time.monotonic()+90;next_log=time.monotonic()+5;after=None
+            deadline=time.monotonic()+90;next_log=time.monotonic()+5;last_data=time.monotonic()
             while time.monotonic()<deadline:
                 need(select_port(list_ports,device["port"],op)==device and not s.dtr and not s.rts,"RX_CONTINUATION_DEVICE_CHANGED")
                 b=s.read(8192)
                 if b:
                     raw.write(b);raw.flush();total+=len(b);need(total<=MAX_RAW,"RUNTIME_RAW_BOUND")
-                    buf+=b
+                    buf+=b;last_data=time.monotonic()
                     while b"\n" in buf:
                         line,buf=buf.split(b"\n",1);line=line.rstrip(b"\r")
-                        need(len(line)<=4096 and line.startswith(b"FC_") and status is None,"RX_CONTINUATION_UNEXPECTED_LINE")
+                        need(len(line)<=4096,"RUNTIME_LINE_BOUND")
+                        if not started and line.startswith(b"invalid="):
+                            consume_old(line);continue
+                        if status is not None:
+                            need(info_sent and not info_seen and line==RX_BANNER,"RX_UNEXPECTED_INFO_RESPONSE")
+                            info_seen=True;progress("RX exact info banner received");continue
+                        need(line.startswith(b"FC_"),"RX_CONTINUATION_UNEXPECTED_LINE")
+                        started=True
                         tag,d=parser.parse(line.decode("ascii"),"RX")
                         if tag=="FC_STATUS":
-                            rx_status_check(parts,d);status=d;after=time.monotonic()
+                            rx_status_check(parts,d);status=d
                             progress("RX FC_STATUS complete; safe closed state verified")
                         else:
                             rx_status_part(parts,tag,d,boot)
                             progress("RX status records "+str(len(parts))+"/11 ("+tag+")")
                     need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
-                if status is not None and not buf and time.monotonic()-after>=1:
-                    return parts,status
-                if time.monotonic()>=next_log:
-                    progress("RX waiting: "+str(len(parts))+"/11 records; FC_STATUS "+("complete" if status is not None else "pending"))
-                    next_log=time.monotonic()+5
+                now=time.monotonic()
+                if status is None and set(parts)==RX_PARTS and buf and not info_sent and now-last_data>=0.5:
+                    need(partial_status(buf),"RX_UNEXPECTED_STATUS_PREFIX")
+                    rx_diagnostics_check(parts)
+                    need(now<deadline,"RX_FC_STATUS_INCOMPLETE")
+                    info_sent=True
+                    need(s.write(b"info\n")==5,"RX_INFO_WRITE")
+                    write(private/"RX.info_sent.json",{"command":"info","bytes":5})
+                    progress("RX FC_STATUS tail pending; sent info once (no reset)")
+                if status is not None and buf:
+                    # Allow an exact fragmented info response to finish within
+                    # the original deadline, never accept a partial banner.
+                    need(info_sent and not info_seen and ((RX_BANNER+b"\r\n").startswith(buf) or (RX_BANNER+b"\n").startswith(buf)),"RX_UNEXPECTED_INFO_PREFIX")
+                if status is not None and not buf and now-last_data>=1:
+                    return parts,status,{"prior_tail_isolated":old_tail,"info_sent":info_sent,"info_banner_verified":info_seen}
+                if now>=next_log:
+                    progress("RX waiting: "+str(len(parts))+"/11 records; FC_STATUS "+("complete" if status is not None else "pending")+"; info "+("sent" if info_sent else "not sent"))
+                    next_log=now+5
                 time.sleep(.02)
     finally:
         if s.is_open:s.close()
@@ -378,10 +457,11 @@ def resume_rx(base,mac,serial,list_ports,op,parser,private):
     # A timeout in the original launcher did not save final USB metadata.
     # A fresh response with the original random boot ID binds the live RX
     # to the retained boot; current USB identity is held for the entire query.
-    source="retained_complete"
+    source="retained_complete";tail_drain=None
     if status is None:
         progress("RX retained FC_STATUS incomplete; obtaining one new group, no reset or flash")
-        parts,status=observe_rx_status(device,boot["boot"],serial,list_ports,op,parser,private)
+        prior=previous_status(base,boot["boot"],parser)
+        parts,status,tail_drain=observe_rx_status(device,boot["boot"],serial,list_ports,op,parser,private,prior)
         source="new_complete_same_boot"
     else:
         serial_hex=re.sub(r"[:-]","",device["serial"] or "").lower()
@@ -392,6 +472,7 @@ def resume_rx(base,mac,serial,list_ports,op,parser,private):
     evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=True,boot_record={k:v for k,v in boot.items() if k!="boot"},local_boot_state={k:v for k,v in local.items() if k!="boot"},safe_closed=True,rx_boot_zero=True,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=port,status_parts=len(parts),boot_id_private=True,status_source=source,original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"])
     result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],runtime=evidence,port=port)
     if (private/"RX.status.raw").is_file():result["runtime"]["raw"]=ident(private/"RX.status.raw")
+    if tail_drain is not None:result["runtime"]["tail_drain"]=tail_drain
     return result,device
 
 def main():
@@ -405,12 +486,12 @@ def main():
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
     base=Path(a.base).resolve()
     repos={"RX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7]),"TX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])}
-    out=base/("TASK004_I2_DEPLOY_SIMPLE_CONTINUE_TX" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
+    out=base/("TASK004_I2_DEPLOY_SIMPLE_TAIL_DRAIN" if a.continue_tx else "TASK004_I2_DEPLOY_SIMPLE")
     archive=out.with_suffix(".zip")
     need(not archive.exists() and not archive.is_symlink(),"RUN_EXISTS")
     out.mkdir(exist_ok=False)
     private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="CONTINUE_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
+    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="TAIL_DRAIN_TX_NO_RX_REFLASH" if a.continue_tx else "INITIAL")
     stage="CHECK_FILES";rc=1
     try:
         progress("Checking retained RX evidence and TX app/tool" if a.continue_tx else "Checking accepted app files and installed tools")
