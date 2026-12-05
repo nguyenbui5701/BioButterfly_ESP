@@ -209,7 +209,7 @@ def runtime(role,device,serial,list_ports,op,parser,private):
     m=topology(list_ports,device);need(m is not None,"RUNTIME_USB_MISSING")
     s=opened(m);reopens=0;buf=b"";total=0;boot=None;local=None;banner=False;status=False;sent=False;after_status=None
     expected=("ROLE="+role+" FC_LINK_V1 ready=1 build="+HEADS[role]+" sdk=v4.4.7-dirty channel_ok=1 encrypted=1 key_ready=1 BENCH_ONLY=1").encode()
-    parts={};deadline=time.monotonic()+90
+    parts={};boot_record=None;local_record=None;status_record=None;deadline=time.monotonic()+90
     print("NORMAL RESET "+role+" ONCE NOW: "+("release BOOT; press RESET once" if role=="RX" else "hold B2, press EN once, release B2; do not press B4 or BOOT"),flush=True)
     try:
         with (private/(role+".runtime.raw")).open("xb") as raw:
@@ -245,10 +245,10 @@ def runtime(role,device,serial,list_ports,op,parser,private):
                             need(banner,"RUNTIME_PROTOCOL_BEFORE_BANNER")
                             tag,d=parser.parse(line.decode("ascii"),role)
                             if tag=="FC_OBS_BOOT":
-                                need(boot is None,"RUNTIME_MULTIPLE_BOOTS");boot=d["boot"]
+                                need(boot is None,"RUNTIME_MULTIPLE_BOOTS");boot=d["boot"];boot_record={k:v for k,v in d.items() if k!="boot"}
                             elif tag=="FC_OBS_LOCAL":
                                 need(role=="RX" and boot is not None and d["boot"]==boot and d["event"]=="boot" and d["phase"]==d["session"]==d["generation"]==d["enable"]==0 and d["mode"]==0 and d["requested"]==d["effective"]==(0,0),"RUNTIME_RX_SAFE_BOOT")
-                                need(local is None,"RUNTIME_MULTIPLE_LOCAL_BOOT");local=True
+                                need(local is None,"RUNTIME_MULTIPLE_LOCAL_BOOT");local=True;local_record={k:v for k,v in d.items() if k!="boot"}
                             elif tag=="FC_STATUS":
                                 need(sent and not status and d["phase"]==d["fault"]==d["pending"]==d["trace_overflow"]==d["scheduled"]==d["sent"]==0,"RUNTIME_CLOSED_STATUS")
                                 expected_parts={("FC_OBS_LOG",0),("FC_OBS_INGRESS",0),("FC_OBS_AUTH",0),("FC_OBS_EMIT_STATUS",0)}|{("FC_OBS_KIND",j) for j in range(1,7)}|({("FC_OBS_TICK",0)} if role=="RX" else set())
@@ -258,7 +258,7 @@ def runtime(role,device,serial,list_ports,op,parser,private):
                                 need(sum(v for j in range(1,7) for v in parts[("FC_OBS_KIND",j)]["values"])==a["auth"],"RUNTIME_AUTH_CONSERVATION")
                                 if role=="RX":
                                     t=parts[("FC_OBS_TICK",0)];need(t["calls"]>0 and t["max_us"]<=10000 and t["over"]==t["reversal"]==t["terminal"]==0,"RUNTIME_TICK_FAULT")
-                                status=True;after_status=time.monotonic()
+                                status=True;status_record=d;after_status=time.monotonic()
                             else:
                                 need(sent and not status and tag in ("FC_OBS_LOG","FC_OBS_INGRESS","FC_OBS_AUTH","FC_OBS_EMIT_STATUS","FC_OBS_KIND","FC_OBS_TICK") and d["boot"]==boot,"RUNTIME_UNEXPECTED_PROTOCOL")
                                 key=(tag,d["kind"] if tag=="FC_OBS_KIND" else 0);need(key not in parts,"RUNTIME_DUPLICATE_STATUS_PART");parts[key]=d
@@ -271,7 +271,7 @@ def runtime(role,device,serial,list_ports,op,parser,private):
                 if status and time.monotonic()-after_status>=1 and not buf:
                     need(topology(list_ports,device)==m and not s.dtr and not s.rts,"RUNTIME_FINAL_IDENTITY")
                     write(private/(role+".runtime_device.private.json"),m)
-                    return dict(exact_banner=True,fresh_boot=True,safe_closed=True,rx_boot_zero=(True if role=="RX" else None),status_group_complete=True,fault_observed=False,usb_reopens=reopens,port=m["port"],raw=ident(private/(role+".runtime.raw")),status_parts=len(parts),boot_id_private=True)
+                    return dict(exact_banner=True,banner=expected.decode("ascii"),fresh_boot=True,boot_record=boot_record,local_boot_state=local_record,safe_closed=True,rx_boot_zero=(True if role=="RX" else None),status_group_complete=True,closed_status=status_record,status_diagnostics={k+":"+str(j):{a:b for a,b in v.items() if a!="boot"} for (k,j),v in parts.items()},fault_observed=False,usb_reopens=reopens,port=m["port"],raw=ident(private/(role+".runtime.raw")),status_parts=len(parts),boot_id_private=True)
                 time.sleep(.01)
     finally:
         if s is not None:s.close()
@@ -363,10 +363,14 @@ def main():
         write(ledger/"release.json",dict(schema="TASK004_I2_DEPLOY_RELEASE_V1",owner_go=OWNER,proposal_sha256=PROPOSAL,sa_review=SA,roles=roles,order=["RX","TX"],rx_single_slot_risk_accepted=True,usb_only=True,max_write_launches_per_role=1,i3="HELD"))
         report["release_issued"]=True
         rx_runtime_port=None
+        def rx_gate():
+            passed=report["roles"]["RX"]
+            need(passed["status"]=="PASS" and read(ledger/"RX.PASS.json")==json.loads(json.dumps(passed)),"RX_GATE_BEFORE_TX")
+            need(ident(ledger/"RX.runtime.raw")==passed["runtime"]["raw"] and ident(ledger/"RX.write.private.log")==passed["write_log"],"RX_ACCEPTED_EVIDENCE_CHANGED")
+            need(read(ledger/"RX.consumed.json")==dict(status="CONSUMED_BEFORE_WRITE_LAUNCH",receipt_sha256=sha(ledger/"RX.receipt.json")),"RX_RECEIPT_CHANGED")
+            need(select_port(list_ports,rx_runtime_port,op)==read(ledger/"RX.runtime_device.private.json"),"RX_RUNTIME_DEVICE_CHANGED")
         for role in ("RX","TX"):
-            if role=="TX":
-                need(report["roles"]["RX"]["status"]=="PASS" and read(ledger/"RX.PASS.json")==report["roles"]["RX"],"RX_GATE_BEFORE_TX")
-                need(select_port(list_ports,rx_runtime_port,op)==read(ledger/"RX.runtime_device.private.json"),"RX_RUNTIME_DEVICE_CHANGED")
+            if role=="TX":rx_gate()
             row=report["roles"][role]={"status":"STOP","write_launches":0}
             n,d,end,chip,default,baud,version=APPS[role]
             stage=role+"_DEVICE_IDENTITY"
@@ -400,7 +404,7 @@ def main():
             stage=role+"_PREWRITE"
             prewrite_identity()
             need(select_port(list_ports,port,op)==dev,"DEVICE_IDENTITY_CHANGED")
-            if role=="TX":need(select_port(list_ports,rx_runtime_port,op)==read(ledger/"RX.runtime_device.private.json"),"RX_RUNTIME_DEVICE_CHANGED")
+            if role=="TX":rx_gate()
             receipt=dict(schema="TASK004_I2_ROLE_ONE_USE_V1",role=role,build_sha=HEADS[role],binary_sha256=d,bytes=n,erase_range=[65536,end],proposal_sha256=PROPOSAL,owner_go=OWNER,port=port,device_identity_sha256=sha(ledger/(role+".device.private.json")),tool_identity=proposal["tools"][role],max_launches=1)
             write(ledger/(role+".receipt.json"),receipt)
             write(ledger/(role+".consumed.json"),dict(status="CONSUMED_BEFORE_WRITE_LAUNCH",receipt_sha256=sha(ledger/(role+".receipt.json"))))
@@ -415,7 +419,7 @@ def main():
             if role=="RX":rx_runtime_port=row["runtime"]["port"]
             print(role+" DEPLOYMENT PASS",flush=True)
         stage="FINAL_PRESERVATION"
-        prewrite_identity()
+        prewrite_identity();rx_gate()
         for role in ("RX","TX"):
             meta=read(ledger/(role+".runtime_device.private.json"))
             need(select_port(list_ports,meta["port"],op)==meta,"FINAL_RUNTIME_DEVICE_CHANGED")
