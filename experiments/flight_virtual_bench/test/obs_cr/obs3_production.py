@@ -20,7 +20,7 @@ MANIFEST_SHA='de450c739d91b3c45aca83ffbbd7d5d0f8e2e9df95c4cc3eae279cd6718d5294'
 PRIOR_APPS={'tx':(821088,'56cd2fbe6f1ded1b564e966bab1486d000006ac039b565346299f0babf38cf22'),'rx':(799536,'ce09406e0fedba1da29f7b020817b65a2de816198c557f11266afcc987e88f23')}
 PKGS={'framework-arduinoespressif32':'3.20017.0','tool-esptoolpy':'1.40501.0','toolchain-xtensa-esp32':'8.4.0+2021r2-patch5','toolchain-riscv32-esp':'8.4.0+2021r2-patch5','tool-scons':'4.40801.0'}
 CHIPS={'fcl_tx':('esp32','toolchain-xtensa-esp32','xtensa-esp32-elf'),'fcl_rx':('esp32c3','toolchain-riscv32-esp','riscv32-esp-elf')}
-NAMESPACE='OBS3_ONE_USE'
+from obs3_mem1_predecessor import NAMESPACE, RELEASE, RECEIPT, ADMISSION_DIR, OLD_HEAD, OLD_TREE, OLD_ADMISSION, collect_predecessor, reject_old_lease
 
 
 def sha(p):
@@ -181,10 +181,15 @@ class LocalContext:
             prior_sdk=private['prior_sdk'][role[4:]]
             need(prior_sdk['defined_external_c_symbol'] is True and all(sdk[role]['files'][k]['sha256']==prior_sdk[k+'_sha256'] for k in ('header','archive')),'prior SDK mismatch')
         return dict(source=source,sdk=sdk,private=private)
-    def offline(self):return collect_offline(self.root,self.head,self.core,read_json,command)
+    def offline(self):
+        root=self.root/ADMISSION_DIR;need(root.is_dir(),'installed-only prerequisite missing')
+        return collect_offline(root,self.head,self.core,read_json,command)
     def observe(self):
         need(self.gatefile is not None,'release gate evidence required');offline=self.offline();gates=collect_gates(self.repo,self.head,self.gatefile)
-        return dict(**self.inputs(),gates=gates,offline=offline)
+        need(self.head!=OLD_HEAD,'MEM1 predecessor source cannot authorize successor')
+        x=self.inputs();pred=collect_predecessor(self.root,read_json=read_json,sha=sha,digest=digest,git=git,common=common,alias_free=alias_free,need=need,hexid=hexid)
+        need(pred['prior_receipt_sha256']==x['private']['prior_receipt_sha256'],'MEM1 predecessor prior receipt mismatch')
+        return dict(**x,gates=gates,offline=offline,predecessor=pred)
     def review(self):
         # Read-only preflight is deliberately not an admission snapshot.
         # Missing candidate private files are reported, never copied.
@@ -202,6 +207,7 @@ def validate(snapshot,receipt,approval):
     # Owner release is an independent local trust anchor, not created by this
     # launcher; no receipt can self-authorize. Local filesystem administration
     # is the trust boundary (not a cryptographic signature protocol).
+    pred=snapshot['predecessor'];need(snapshot['source']['head']!=OLD_HEAD and pred['head']==OLD_HEAD and pred['tree']==OLD_TREE and pred['admission_sha256']==OLD_ADMISSION and pred['status']=='CONSUMED_STOP','MEM1 predecessor binding')
     need(type(approval) is dict and set(approval)==set(approval_schema(snapshot))|{'sa_review_url'} and all(approval[k]==v for k,v in approval_schema(snapshot).items()),'external exact Owner/SA release')
     need(re.fullmatch(r'https://github\.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-[0-9]+',approval['sa_review_url']) is not None,'SA review identity')
     s=snapshot['source'];expected=dict(schema='OBS3_ONE_USE_V1',status='NEW',scope='OBS3_OFFLINE_DUAL_BUILD_ONLY',head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),release_sha256=digest(approval),roles=list(ROLES),prior_receipt_sha256=snapshot['private']['prior_receipt_sha256'])
@@ -215,22 +221,23 @@ def trusted_root(ctx):
 def prehook(ctx,role,lease):
     root=trusted_root(ctx);p=root/NAMESPACE
     need(role in ROLES and p.is_dir() and not p.is_symlink() and not (p/'STOP.json').exists() and not (p/'PASS.json').exists(),'no active OBS3 lease')
-    receipt=read_json(p/'receipt.json');approval=read_json(root/'OBS3_EXTERNAL_RELEASE.json');snapshot=ctx.observe();validate(snapshot,receipt,approval)
+    receipt=read_json(p/'receipt.json');approval=read_json(root/RELEASE);snapshot=ctx.observe();validate(snapshot,receipt,approval)
     need(read_json(p/'context.json')==ctx.settings(),'lease context mismatch')
     issued=read_json(p/(role+'.lease'));need(issued==dict(role=role,head=receipt['head'],lease=lease) and hexid(lease,64),'wrong role/lease')
+    reject_old_lease(snapshot,lease,need)
     need(role!='fcl_rx' or read_json(p/'fcl_tx.collection')['ok'] is True,'TX collection not complete')
     exclusive(p/(role+'.consumed'),issued);return receipt['head']
 
 
 def launch(ctx,receipt,driver):
-    root=trusted_root(ctx);approval=read_json(root/'OBS3_EXTERNAL_RELEASE.json');snapshot=ctx.observe();validate(snapshot,receipt,approval)
+    root=trusted_root(ctx);approval=read_json(root/RELEASE);snapshot=ctx.observe();validate(snapshot,receipt,approval)
     p=root/NAMESPACE;p.mkdir(exist_ok=False)
     try:
         exclusive(p/'receipt.json',receipt);exclusive(p/'context.json',ctx.settings())
         for role in ROLES:
-            need(ctx.observe()==snapshot and read_json(root/'OBS3_EXTERNAL_RELEASE.json')==approval,'identity changed before role')
+            need(ctx.observe()==snapshot and read_json(root/RELEASE)==approval,'identity changed before role')
             exclusive(p/(role+'.integrity_before_build'),dict(admission_sha256=digest(snapshot)))
-            lease=secrets.token_hex(32);exclusive(p/(role+'.lease'),dict(role=role,head=receipt['head'],lease=lease))
+            lease=secrets.token_hex(32);reject_old_lease(snapshot,lease,need);exclusive(p/(role+'.lease'),dict(role=role,head=receipt['head'],lease=lease))
             rc=driver.build(role,lease,p);exclusive(p/(role+'.exit'),dict(exit=rc));need(type(rc) is int and rc==0 and (p/(role+'.consumed')).is_file(),'build or prehook failure')
             need(ctx.observe()==snapshot,'identity changed after role build')
             exclusive(p/(role+'.integrity_after_build'),dict(admission_sha256=digest(snapshot)))
@@ -293,7 +300,7 @@ def main():
             print(json.dumps(ctx.review(),indent=2));return 2
         # A receipt is read from the canonical private root only; no release file
         # is generated here. No invocation is released under current source GO.
-        need(a.gates is not None,'release gate evidence required');receipt=Path(a.receipt);need(not receipt.is_symlink() and receipt.resolve()==ctx.root/'OBS3_RECEIPT.json','canonical receipt path')
+        need(a.gates is not None,'release gate evidence required');receipt=Path(a.receipt);need(not receipt.is_symlink() and receipt.resolve()==ctx.root/RECEIPT,'canonical receipt path')
         need(not (ctx.repo/E/'.pio').exists(),'candidate build namespace already exists')
         launch(ctx,read_json(receipt),OfflineDriver(ctx));return 0
     except (ValueError,KeyError,OSError,subprocess.SubprocessError,TypeError):

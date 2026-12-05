@@ -12,7 +12,7 @@ E='experiments/flight_virtual_bench/'
 G='experiments/gamepad_input/'
 F='experiments/flight_command_safety/'
 SHARED=tuple(E+p for p in (
-    'platformio.ini','test/build_meta.py','test/obs_cr/obs3_production.py','test/obs_cr/obs3_admission.py','test/obs_cr/obs3_preflight.py','test/obs_cr/obs3_offline.py',
+    'platformio.ini','test/build_meta.py','test/obs_cr/obs3_production.py','test/obs_cr/obs3_admission.py','test/obs_cr/obs3_preflight.py','test/obs_cr/obs3_offline.py','test/obs_cr/obs3_mem1_predecessor.py',
     'include/fc_link.h','include/fc_session.h','include/obs_auth.h',
     'include/obs_emit.h','include/obs_ingress.h','include/obs_logger.h',
     'include/obs_service.h','include/obs_generation.h','include/obs_capture.h','include/obs_trace.h','src/fc_link.cpp','src/fc_crypto.cpp',
@@ -25,7 +25,7 @@ HOST_PATHS=tuple(sorted(E+'test/obs_cr/'+p for p in (
     'obs_archive.py','obs_runtime.py','obs_semantic.py','obs_witness.py',
     'obs_order.py','obs_reopen.py','test_obs_campaign.py','test_obs_r61.cpp',
     'test_obs_r6.cpp','run_obs3.py','obs3_admission.py','test_obs3_admission.py',
-    'obs_bound_runner.py','test_obs_bound_runner.py','obs3_preflight.py','test_obs3_preflight.py',
+    'obs_bound_runner.py','test_obs_bound_runner.py','obs3_preflight.py','test_obs3_preflight.py','obs3_mem1_predecessor.py','test_obs_mem1_predecessor.py','test_obs_mem1.cpp','test_obs_mem1_linked.cpp','obs_trace_reference.h',
     'test_obs_runtime.py','test_obs_r1_runtime.py','test_obs_monitor_archive.py',
     'test_obs_witness.py','test_obs_order.py','test_obs3_guard.py',
     'qualify_obs_r1.py','obs_r1_native.inc','test_obs_logger.cpp',

@@ -9,11 +9,11 @@ from obs3_production import *
 
 class Context:
     def __init__(self,root):
-        self.root=Path(root);self.snapshot=dict(source=dict(head='a'*40,tree='b'*40,source={'file':'c'*40}),sdk={'sdk':'d'*64},private={'prior_receipt_sha256':'e'*64},gates={g:'PASS' for g in GATES})
+        self.root=Path(root);self.snapshot=dict(source=dict(head='a'*40,tree='b'*40,source={'file':'c'*40}),sdk={'sdk':'d'*64},private={'prior_receipt_sha256':'e'*64},gates={g:'PASS' for g in GATES},predecessor=dict(head=OLD_HEAD,tree=OLD_TREE,admission_sha256=OLD_ADMISSION,status='CONSUMED_STOP',tx_lease_sha256=hashlib.sha256(('f'*64).encode('ascii')).hexdigest()))
     def observe(self):return copy.deepcopy(self.snapshot)
     def settings(self):return {'repo':'fixture','head':'a'*40}
     def authorize(self):
-        a=approval_schema(self.snapshot);a['sa_review_url']='https://github.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-1';exclusive(self.root/'OBS3_EXTERNAL_RELEASE.json',a)
+        a=approval_schema(self.snapshot);a['sa_review_url']='https://github.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-1';exclusive(self.root/RELEASE,a)
         return dict(schema='OBS3_ONE_USE_V1',status='NEW',scope='OBS3_OFFLINE_DUAL_BUILD_ONLY',head='a'*40,tree='b'*40,admission_sha256=digest(self.snapshot),release_sha256=digest(a),roles=list(ROLES),prior_receipt_sha256='e'*64)
 
 class Driver:
@@ -36,11 +36,11 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(ValueError):launch(self.ctx,r,d)
             self.assertFalse(d.calls);self.assertFalse(self.p.exists())
     def test_missing_external_release(self):
-        (self.ctx.root/'OBS3_EXTERNAL_RELEASE.json').unlink();d=Driver(self.ctx)
+        (self.ctx.root/RELEASE).unlink();d=Driver(self.ctx)
         with self.assertRaises(ValueError):launch(self.ctx,self.r,d)
         self.assertFalse(d.calls)
     def test_mutation(self):
-        for key in ('source','sdk','private','gates'):
+        for key in ('source','sdk','private','gates','predecessor'):
             old=copy.deepcopy(self.ctx.snapshot);self.ctx.snapshot[key]['mutation']='changed';d=Driver(self.ctx)
             with self.assertRaises(ValueError):launch(self.ctx,self.r,d)
             self.assertFalse(d.calls);self.ctx.snapshot=old
@@ -52,6 +52,18 @@ class ProductionTests(unittest.TestCase):
         with self.assertRaises(ValueError):prehook(self.ctx,'fcl_rx','b'*64)
         self.assertEqual(prehook(self.ctx,'fcl_tx','a'*64),'a'*40)
         with self.assertRaises(FileExistsError):prehook(self.ctx,'fcl_tx','a'*64)
+    def test_legacy_receipt_rejected(self):
+        d=Driver(self.ctx)
+        with self.assertRaises(ValueError):launch(self.ctx,dict(self.r,head=OLD_HEAD,admission_sha256=OLD_ADMISSION),d)
+        self.assertFalse(d.calls);self.assertFalse(self.p.exists())
+    def test_legacy_lease_rejected(self):
+        self.p.mkdir();exclusive(self.p/'receipt.json',self.r);exclusive(self.p/'context.json',self.ctx.settings());exclusive(self.p/'fcl_tx.lease',dict(role='fcl_tx',head='a'*40,lease='f'*64))
+        with self.assertRaisesRegex(ValueError,'predecessor lease reuse'):prehook(self.ctx,'fcl_tx','f'*64)
+        self.assertFalse((self.p/'fcl_tx.consumed').exists())
+    def test_arbitrary_namespace_rejected(self):
+        (self.ctx.root/'OBS3_ONE_USE').mkdir()
+        with self.assertRaises(ValueError):prehook(self.ctx,'fcl_tx','a'*64)
+        self.assertFalse(self.p.exists())
     def test_build_failure_blocks_rx(self):
         d=Driver(self.ctx,exits=(1,0))
         with self.assertRaises(ValueError):launch(self.ctx,self.r,d)

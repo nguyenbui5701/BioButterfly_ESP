@@ -65,9 +65,10 @@ struct Load {
         assert(tc.last.sent-tc.first.sent+tc.last.skipped-tc.first.skipped==201);
         assert(rc.last.accepted-rc.first.accepted+rc.last.stop-rc.first.stop==rt.size&&rc.last.stop-rc.first.stop==2);
         assert(rt.size==tc.last.sent-tc.first.sent+1&&tt.size==201&&!tt.overflow&&!rt.overflow);
-        assert(rt.records[0].wire==leading);unsigned match=1;
-        for(unsigned i=0;i<tt.size;++i)if(tt.records[i].outcome=='S'){
-            assert(match<rt.size&&tt.records[i].wire==rt.records[match].wire);++match;
+        for(unsigned j=0;j<80;++j)assert(rt.prefix_byte(0,j)==leading[j]);
+        unsigned match=1;
+        for(unsigned i=0;i<tt.size;++i)if(tt.outcome_at(i)=='S'){
+            assert(match<rt.size);for(unsigned j=0;j<80;++j)assert(tt.prefix_byte(i,j)==rt.prefix_byte(match,j));++match;
         }
         assert(match==rt.size);std::size_t remaining=0;const auto late=ri.ingress(remaining);
         assert(!remaining&&late.drained==rc.last.drained+1&&rx.diagnostics().counts[5][unsigned(Decision::closed)]==1);
