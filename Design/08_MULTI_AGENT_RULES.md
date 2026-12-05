@@ -130,3 +130,7 @@ This is a rules-first adaptation to owner-supplied build inputs, NOT an implemen
 - At the end of every Task, provide the role handoff fields defined in [AGENTS.md](AGENTS.md).
 
 **Current state:** AGENT_RULES_DRAFT; Design not owner-approved; no Task/ assigned.
+
+## 11. Personal deployment handoff (Owner approved 2026-12-05)
+
+Apply [05_AI_WORK_RULES.md §12](05_AI_WORK_RULES.md#12-owner-approved-personal-deployment-policy--2026-12-05) to Owner-operated USB-only ESP32 deployment of accepted firmware. SA gives one consolidated assignment and one proportionate implementation review; AI-SW supplies a single standalone launcher and one fetch-and-run command; Owner explicitly approves and executes the scoped deployment; SA reviews actual result/logs. No multilayer token/ledger choreography, redundant preparation/qualification, repeated historical audits or intermediate signoffs unless a material technical/safety blocker changes scope. Preserve all interface, device/artifact/range, runtime, physical power/actuation and merge gates. This policy does not grant hardware authority or change inter-agent ownership.

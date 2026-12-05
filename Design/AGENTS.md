@@ -1,7 +1,11 @@
 # BioButterfly_ESP — AGENT ENTRYPOINT
 
-**Status:** RULES_DRAFT for full product; TASK-001 functional bench acceptance recorded 2026-12-01. **Last update:** 2026-12-01. **Baseline extension:** owner-supplied real STL/Gerber/ESP-NOW plan.  
+**Status:** RULES_DRAFT for full product; TASK-001 functional bench acceptance recorded 2026-12-01. **Last update:** 2026-12-05. **Baseline extension:** owner-supplied real STL/Gerber/ESP-NOW plan.  
 **Read this file FIRST in every new AI working session.** All paths are relative to repository root.
+
+## Current Owner directive — personal deployment (2026-12-05)
+
+**Read [05_AI_WORK_RULES.md §12](05_AI_WORK_RULES.md#12-owner-approved-personal-deployment-policy--2026-12-05) first for all personal USB-only ESP32 deployments.** It supersedes older administrative deployment procedures in this file and Task history, not technical safety or hardware gates. TASK-004 active scope is one simplified launcher implementation under §39; original/R1/R2/R2-R1 deployment attempts closed; I2 offline acceptance retained, actual deployment not accepted, new plain Owner GO required after launcher review. No new target builds or hardware actions in implementation scope. I3/servo/PCB/2S/merge HELD. Read [TASK-004 §39](../Task/TASK-004-tx-rx-virtual-bench.md#39-owner-directive--personal-i2-deployment-replacement--2026-12-05) as current authority; earlier details below are history.
 
 ## 1. Select exactly one working role
 

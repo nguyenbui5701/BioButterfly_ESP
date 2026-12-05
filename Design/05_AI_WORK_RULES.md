@@ -1,6 +1,6 @@
 # 05 — AI Work Rules, SA Governance and PR Review
 
-**Version:** 1.3, 2026-11-24 (scoped task approval clarification; full product remains DRAFT). **Repository:** nguyenbui5701/BioButterfly_ESP. **Primary authoritative working documents:** Design/. **Effective for all future agents after owner sign-off.**
+**Version:** 1.4, 2026-12-05 (Owner-approved personal deployment policy in §12; full product remains DRAFT). **Repository:** nguyenbui5701/BioButterfly_ESP. **Primary authoritative working documents:** Design/. **Effective for all future agents after owner sign-off.**
 
 ## 1. Roles and ownership
 
@@ -189,3 +189,12 @@ AI-3D must preserve P7 in the interface contract and enforce an **explicit three
 - [ ] On approve: checkout safely removed, assigned task file removed with commit, audit ledger updated.
 
 **No Task issued before owner approves Design baseline.**
+
+## 12. Owner-approved personal deployment policy — 2026-12-05
+
+**PERSONAL_DEPLOYMENT_SIMPLE is mandatory for Owner-operated, USB-only ESP32 bench deployment of already accepted firmware.** [Owner directive and AI-SW analysis](https://github.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-7439739725). Prioritize a working function, clear instructions and proportionate verification over commercial release governance.
+
+- One consolidated implementation/review, one plain-language Owner GO for the defined deployment, one readable launcher and one Git fetch-and-run command. No multilayer tokens, overlay/successor-wrapper chains, repeated risk prompts, separate preparation runs, redundant qualification, repeated historical evidence hashing or intermediate approvals. Preserve old records as history; do not reopen previous authority. Keep the approved artifact identities and a simple run record with commit, result, logs and failures. No automatic write retry; a new attempt after a failure requires a deliberate Owner decision, not a new administrative framework.
+- Prefer previously successful official esptool connection/write behavior. Owner enters download mode manually and supplies current COM. Use normal bounded connection synchronization before any write (not a flash retry). Check actual intended device and exact opened app in the same connected session before erase/write where feasible; use a minimal same-session guard if needed, not a separate identity session or custom overlay chain. Fail closed if identity, integrity, compatibility or authorized range cannot be established.
+- Keep essential artifact SHA256/size, correct chip and expected device, authorized app-only range, USB-only isolation, known rollback limitations, write success/hash verification, fresh runtime acceptance and role order. Use concise progress and actual logs. No automatic fallback to support image writes, erase-all, force, metadata/eFuse changes or restoring/reprovisioning. No rebuild of accepted firmware unless a material demonstrated defect requires a separately scoped change.
+- This is a narrow override of administrative deployment requirements in older Task/Design records (including Design/23 I2 receipt choreography), not a retroactive alteration of immutable baseline evidence. Preserve approved firmware, security, safety thresholds, inter-agent ownership, PCB/servo/2S/power/flight gates, and Owner merge authority. I3 still needs accepted deployment and Owner bench GO. No hardware permission is created by the policy alone. Material safety or technical blockers must still STOP.
