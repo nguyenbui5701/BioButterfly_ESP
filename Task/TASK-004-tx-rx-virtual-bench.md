@@ -354,3 +354,32 @@ Proposed exact Owner token (NOT issued):
 `TASK004_I2_DEPLOY_R1_GO ded169f05c45ddfba8af470239d025de0beb489e 6d5cafdcb64f6c8da1c851a0a1b33d8de14a7eb3e894184ba11fac9618bcda76 e67d35ab047c89cfefd631dcaae2cfb21994c643`
 
 Proposal digest reported and computed from embedded canonical JSON at runtime. Before ANY R1 device action, separate exact Owner GO and renewed RX single-slot/no full backup/no guaranteed rollback/restore/current eFuse/OTA/security/layout unknown/normal boot metadata effects not proven absent and USB-only consent required. Only necessary identity/download/normal reset/reenumeration/runtime admission. After GO only, exact pinned Git fetch-and-run command in submission #7438406397, original base/offline helper blobs must be present and match, no replacement or retry. Return TASK004_I2_DEPLOY_R1_EVIDENCE_ded169f.zip even on STOP if generated. No rebuild, collection rerun, redundant offline qualification, dependency acquisition, readback/restore/reprovision, force/erase-all/explicit support or metadata writes, I3/ARM/capture/servo/PCB/2S/merge. No canonical I2 acceptance or I3 issuance pending actual SA evidence review. Task and draft PR retained.
+
+
+## 36. Exact Owner GO — I2 Deployment R1 — 2026-12-05
+
+**Owner decision (verbatim):**
+
+> **OWNER GO — TASK-004 I2 DEPLOYMENT R1**
+>
+> TASK004_I2_DEPLOY_R1_GO ded169f05c45ddfba8af470239d025de0beb489e 6d5cafdcb64f6c8da1c851a0a1b33d8de14a7eb3e894184ba11fac9618bcda76 e67d35ab047c89cfefd631dcaae2cfb21994c643
+>
+> Duyệt consolidated R1 RX-first app-only deployment theo SA Acceptance và TASK-004 Section 35.
+>
+> Chấp nhận rủi ro RX single-slot, không full backup, không đảm bảo rollback/restore, current eFuse/OTA/security/layout chưa được xác minh và normal boot metadata side effects chưa được chứng minh absent.
+>
+> Cho phép necessary USB enumeration, ROM boot entry, device identity, app-only deployment, normal reset và runtime admission theo đúng R1 contract.
+>
+> USB-only, không servo/actuator/PCB/2S.
+>
+> Giữ nguyên firmware, artifacts, tools, ranges và toàn bộ safety guards. Một lần thực thi, không automatic retry, không reuse old authorization.
+>
+> Cung cấp một lệnh PowerShell fetch-and-run hoàn chỉnh. Không checkpoint trung gian, không rebuild hoặc redundant qualification.
+>
+> I3 và merge vẫn HELD.
+>
+> SA Review: https://github.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-7438496986
+>
+> Latest main: 82d991bf990a1be31fc8d2800018dc1218466f58
+
+**I2_DEPLOY_R1_OWNER_GO / ACTUAL_DEPLOYMENT_NOT_RUN / I3_HELD.** Supersedes only §35 R1 Owner GO pending. Exact token, management commit fb9ee567acf0707506ea660375dcc5446fcf945f/tree a32caef4b6a551cf5d5895641205b442637fcf8b/blob e67d35ab047c89cfefd631dcaae2cfb21994c643; accepted proposal digest 6d5cafdcb64f6c8da1c851a0a1b33d8de14a7eb3e894184ba11fac9618bcda76. Original wrapper ebdfcdde1777ed23cfce37932dfa1993558f86cb/blob4228e42ec1b923879b3d3e621596b20cccb8182c, offline helper ec5237aa1a28bd1616d1e496a0f85555bdf43bf8/blob1ce9ae578479189cd6169ac3a140418e3567cc7c. Current preapproval main and exact draft PR RX HEAD verified. One Git fetch-and-run with exact three commit objects, tree/blob checks, byte-verified Python bootstrap and interactive stdin; no checkout/worktree changes, package acquisition or wrapper edits. Exact approved local R1 implementation only. Owner executes once, follows actual current COM and ROM prompts; keep both boards USB-only and isolated, original STOP evidence and all previous artifacts preserved. RX standalone identity45s, one write300s and exact safe runtime90s prior to TX identity45s/write600s/runtime90s; all guards and ranges §33–35 unchanged. Strict USB metadata binding may STOP on legitimate reenumeration; do not relax, retry or reuse old authorization. Actual original private log/ledger/ZIP, Windows execution and hardware remain locally verified only by wrapper when run; SA has not executed them. Return TASK004_I2_DEPLOY_R1_EVIDENCE_ded169f.zip even on STOP if generated; if no archive, retain console STOP evidence. No canonical I2 acceptance or I3 issuance before actual review; I3/ARM/capture/servo/PCB/2S/merge HELD.
