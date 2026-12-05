@@ -223,7 +223,7 @@ def runtime(role,device,serial,list_ports,op,parser,private):
                                 need(sent and not status and tag in ("FC_OBS_LOG","FC_OBS_INGRESS","FC_OBS_AUTH","FC_OBS_EMIT_STATUS","FC_OBS_KIND","FC_OBS_TICK") and d["boot"]==boot,"RUNTIME_UNEXPECTED_PROTOCOL")
                                 key=(tag,d["kind"] if tag=="FC_OBS_KIND" else 0);need(key not in parts,"RUNTIME_DUPLICATE_STATUS_PART");parts[key]=d
                         elif banner and line:raise ValueError("RUNTIME_UNEXPECTED_LINE")
-                     need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
+                    need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
                 if banner and boot and (role=="TX" or local) and not sent:
                     need(s.write(b"status\n")==7,"RUNTIME_STATUS_WRITE")
                     sent=True
@@ -245,7 +245,7 @@ def main():
     out=base/"TASK004_I2_DEPLOY_EVIDENCE_ded169f";archive=out.with_suffix(".zip")
     need(not exists(out) and not exists(archive),"OUTPUT_CONFLICT_NO_RETRY");out.mkdir()
     report=dict(schema="TASK004_I2_DEPLOY_HANDOFF_V1",head=RX,proposal_sha256=PROPOSAL,admission_sha256=AD,owner_go=OWNER,sa=SA,status="STOP",roles={},i3="HELD",target_builds=0,collection_reruns=0,write_launches=0)
-    ledger=None;stage="OFFLINE_IDENTITY";rc=1;protected=None;histories=None
+    ledger=None;created_here=False;stage="OFFLINE_IDENTITY";rc=1;protected=None;histories=None
     try:
         report["focused_parser_fixtures"]=self_test()
         os.environ.pop("GIT_LFS_PATH",None);os.environ["GIT_OPTIONAL_LOCKS"]="0";sys.dont_write_bytecode=True
@@ -319,7 +319,7 @@ def main():
         import serial
         from serial.tools import list_ports
         stage="EXCLUSIVE_DEPLOYMENT_LEDGER"
-        ledger=root/NAMESPACE;ledger.mkdir(exist_ok=False)
+        ledger=root/NAMESPACE;ledger.mkdir(exist_ok=False);created_here=True
         write(ledger/"release.json",dict(schema="TASK004_I2_DEPLOY_RELEASE_V1",owner_go=OWNER,proposal_sha256=PROPOSAL,sa_review=SA,roles=roles,order=["RX","TX"],rx_single_slot_risk_accepted=True,usb_only=True,max_write_launches_per_role=1,i3="HELD"))
         report["release_issued"]=True
         rx_runtime_port=None
@@ -387,13 +387,18 @@ def main():
     except BaseException as exc:
         report["stop_stage"]=stage;report["failure"]=safe_failure(exc)
         print("STOP_STAGE="+stage+"; PREDICATE="+report["failure"]["predicate"],flush=True)
-        if ledger is not None and ledger.is_dir() and not exists(ledger/"PASS.json"):
+        if created_here and ledger is not None and ledger.is_dir() and not exists(ledger/"PASS.json"):
             try:write(ledger/"STOP.json",dict(status="CONSUMED_STOP",stage=stage))
             except Exception:report["terminal_ledger_write_failed"]=True
     finally:
         if protected is not None:
             try:report["historical_preservation"]="MATCH" if histories()==protected else "MISMATCH"
             except Exception:report["historical_preservation"]="NOT_VERIFIED"
+        if created_here and ledger is not None:
+            # On STOP, provide bounded identities of any partial UART stream
+            # without exposing raw bytes or permanent device identifiers.
+            report["runtime_evidence"]={role:ident(ledger/(role+".runtime.raw")) for role in APPS if (ledger/(role+".runtime.raw")).is_file()}
+            report["ledger_status"]="PASS" if (ledger/"PASS.json").is_file() else "CONSUMED_STOP" if (ledger/"STOP.json").is_file() else "PARTIAL"
         report["outer_exit"]=rc
         write(out/"terminal.json",report);write(out/"handoff_sha256.json",{"terminal.json":ident(out/"terminal.json")})
         with zipfile.ZipFile(archive,"x",zipfile.ZIP_DEFLATED) as z:
