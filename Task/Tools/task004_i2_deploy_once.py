@@ -94,16 +94,15 @@ def device(esp):
     need(str(esp._port.port).upper()==q["port"].upper())
 base=["--chip",q["chip"],"--port",q["port"],"--baud",str(q["baud"]),"--before","no_reset","--after","no_reset","--connect-attempts","1"]
 if q["mode"]=="identity":
-    original=esptool.read_mac
+    original=esptool.flash_id
     def guarded_identity(esp,args):
         device(esp)
-        original(esp,args)
-        print("TASK004_DEVICE_IDENTITY_PASS")
-    # main calls read_mac once to report the connection and again for the
-    # operation; only the operation is replaced, not the initial reporting.
-    # Use original CLI read_mac and verify its result in parent; same-
-    # connection check in write mode remains mandatory.
-    esptool.main(base+["--no-stub","read_mac"])
+        print("TASK004_DEVICE_IDENTITY_PASS",flush=True)
+        return original(esp,args)
+    # flash_id is JEDEC identification, not flash-content readback.
+    # It runs after normal SPI attachment, unlike the initial MAC banner.
+    esptool.flash_id=guarded_identity
+    esptool.main(base+["--no-stub","flash_id"])
 else:
     original=esptool.write_flash
     def guarded_write(esp,args):
@@ -114,7 +113,7 @@ else:
         need(len(args.addr_filename)==1)
         offset,f=args.addr_filename[0]
         need(offset==65536 and Path(f.name).resolve()==Path(q["app"]).resolve())
-        pos=f.tell();f.seek(0);b=f.read();f.seek(pos)
+        f.seek(0);b=f.read();f.seek(0)
         need(len(b)==q["bytes"] and hashlib.sha256(b).hexdigest()==q["sha256"])
         need(q["end"]==65536+((len(b)+4095)//4096)*4096)
         print("TASK004_SAME_CONNECTION_GUARD_PASS",flush=True)
@@ -122,7 +121,7 @@ else:
     esptool.write_flash=guarded_write
     esptool.main(base+["write_flash","--flash_mode","dio","--flash_freq","40m","--flash_size","4MB","0x10000",q["app"]])
 """
-def check_identity(raw,role,expected):
+def check_identity(raw,role,expected,identity_only=False):
     s=raw.decode("utf-8",errors="replace").replace("\r","\n")
     version=APPS[role][6]
     need(("esptool.py v"+version) in s,"DEVICE_TOOL_VERSION")
@@ -130,6 +129,7 @@ def check_identity(raw,role,expected):
     need(re.search(desc,s) is not None,"DEVICE_CHIP_REVISION")
     macs=re.findall(r"(?im)^MAC:\s*([0-9a-f]{2}(?::[0-9a-f]{2}){5})\s*$",s)
     need(bool(macs) and all(bytes.fromhex(x.replace(":",""))==expected for x in macs),"DEVICE_PRIVATE_MAC_MISMATCH")
+    if identity_only:need(s.count("TASK004_DEVICE_IDENTITY_PASS")==1 and "Detected flash size: 4MB" in s,"DEVICE_FLASH_IDENTITY")
 def self_test():
     for role in APPS:
         n,_,end,*_=APPS[role]
@@ -169,7 +169,7 @@ def runtime(role,device,serial,list_ports,op,parser,private):
     m=topology(list_ports,device);need(m is not None,"RUNTIME_USB_MISSING")
     s=opened(m);reopens=0;buf=b"";total=0;boot=None;local=None;banner=False;status=False;sent=False;after_status=None
     expected=("ROLE="+role+" FC_LINK_V1 ready=1 build="+HEADS[role]+" sdk=v4.4.7-dirty channel_ok=1 encrypted=1 key_ready=1 BENCH_ONLY=1").encode()
-    parts={};events=[];deadline=time.monotonic()+90
+    parts={};deadline=time.monotonic()+90
     print("NORMAL RESET "+role+" ONCE NOW: "+("release BOOT; press RESET once" if role=="RX" else "hold B2, press EN once, release B2; do not press B4 or BOOT"),flush=True)
     try:
         with (private/(role+".runtime.raw")).open("xb") as raw:
@@ -223,14 +223,14 @@ def runtime(role,device,serial,list_ports,op,parser,private):
                                 need(sent and not status and tag in ("FC_OBS_LOG","FC_OBS_INGRESS","FC_OBS_AUTH","FC_OBS_EMIT_STATUS","FC_OBS_KIND","FC_OBS_TICK") and d["boot"]==boot,"RUNTIME_UNEXPECTED_PROTOCOL")
                                 key=(tag,d["kind"] if tag=="FC_OBS_KIND" else 0);need(key not in parts,"RUNTIME_DUPLICATE_STATUS_PART");parts[key]=d
                         elif banner and line:raise ValueError("RUNTIME_UNEXPECTED_LINE")
-                        events.append(dict(tag="ROLE" if line.startswith(b"ROLE=") else line.split(b" ",1)[0].decode("ascii",errors="replace") if line.startswith(b"FC_") else "BOOT_NOISE",bytes=len(line)))
-                    need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
+                     need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
                 if banner and boot and (role=="TX" or local) and not sent:
                     need(s.write(b"status\n")==7,"RUNTIME_STATUS_WRITE")
                     sent=True
                     write(private/(role+".status_sent.json"),{"command":"status","bytes":7})
                 if status and time.monotonic()-after_status>=1 and not buf:
                     need(topology(list_ports,device)==m and not s.dtr and not s.rts,"RUNTIME_FINAL_IDENTITY")
+                    write(private/(role+".runtime_device.private.json"),m)
                     return dict(exact_banner=True,fresh_boot=True,safe_closed=True,rx_boot_zero=(True if role=="RX" else None),status_group_complete=True,fault_observed=False,usb_reopens=reopens,port=m["port"],raw=ident(private/(role+".runtime.raw")),status_parts=len(parts),boot_id_private=True)
                 time.sleep(.01)
     finally:
@@ -286,6 +286,11 @@ def main():
         txorigin=subprocess.run([sys.executable,"-B","-X","utf8","-c","import importlib.util; print(importlib.util.find_spec('esptool').origin)"],cwd=str(Path(sys.executable).parent),env=env_for_tool(),capture_output=True,timeout=30,check=True).stdout.decode("utf-8").strip()
         modules={"TX":prod.alias_free(Path(txorigin)),"RX":prod.alias_free(core/"packages/tool-esptoolpy/esptool/__init__.py")}
         need(ident(modules["TX"])==proposal["tools"]["TX"]["module_file"] and modules["RX"].is_file(),"DEPLOYMENT_MODULE_IDENTITY")
+        def rx_tool_inventory():
+            folder=core/"packages/tool-esptoolpy"
+            return {p.relative_to(folder).as_posix():ident(p) for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts}
+        rx_tools_initial=rx_tool_inventory()
+        need(rx_tools_initial and "esptool/__init__.py" in rx_tools_initial,"RX_TOOL_INVENTORY")
         paths={}
         for role,w in (("RX",repo),("TX",tx)):
             folder=w/E/".pio/build"/("fcl_"+role.lower());paths[role]={n:prod.alias_free(folder/n) for n in ("firmware.bin","bootloader.bin","partitions.bin","firmware.elf","firmware.map")}
@@ -297,6 +302,14 @@ def main():
                 need({n:ident(p) for n,p in paths[role].items()}==term["roles"][role]["artifacts"],"ARTIFACT_IDENTITY")
             need(histories()==protected,"HISTORICAL_LEDGER_MUTATION")
         artifacts_check()
+        private_pins={p:sha(repo/E/p) for p in prod.PRIVATE}
+        need(private_pins=={p:sha(tx/E/p) for p in prod.PRIVATE},"PRIVATE_PAIR_IDENTITY")
+        def prewrite_identity():
+            artifacts_check();tools_check()
+            need(rx_tool_inventory()==rx_tools_initial,"RX_TOOL_INVENTORY_CHANGED")
+            for role,w in (("RX",repo),("TX",tx)):
+                need(git(w,"rev-parse","HEAD").decode().strip()==HEADS[role] and git(w,"rev-parse","HEAD^{tree}").decode().strip()==TREES[role] and not git(w,"status","--porcelain","--untracked-files=all").strip(),"WORKTREE_IDENTITY")
+                need({p:sha(w/E/p) for p in prod.PRIVATE}==private_pins,"PRIVATE_PAIR_CHANGED")
         data=(repo/E/"include/local_config.h").read_bytes()
         macs={role:bytes(prod.array(data,role.lower()+"_mac",6)) for role in APPS}
         need(macs["RX"]!=macs["TX"] and all(any(x) for x in macs.values()),"PRIVATE_PAIR_IDENTITY")
@@ -311,7 +324,9 @@ def main():
         report["release_issued"]=True
         rx_runtime_port=None
         for role in ("RX","TX"):
-            if role=="TX":need(report["roles"]["RX"]["status"]=="PASS" and read(ledger/"RX.PASS.json")["status"]=="PASS","RX_GATE_BEFORE_TX")
+            if role=="TX":
+                need(report["roles"]["RX"]["status"]=="PASS" and read(ledger/"RX.PASS.json")==report["roles"]["RX"],"RX_GATE_BEFORE_TX")
+                need(select_port(list_ports,rx_runtime_port,op)==read(ledger/"RX.runtime_device.private.json"),"RX_RUNTIME_DEVICE_CHANGED")
             row=report["roles"][role]={"status":"STOP","write_launches":0}
             n,d,end,chip,default,baud,version=APPS[role]
             stage=role+"_DEVICE_IDENTITY"
@@ -324,22 +339,26 @@ def main():
             q=dict(role=role,mode="identity",module_parent=str(modules[role].parent.parent),module_file=str(modules[role]),version=version,mac=macs[role].hex(),port=dev["port"],chip=chip,baud=baud,app=str(paths[role]["firmware.bin"]),bytes=n,sha256=d,end=end)
             def run_tool(mode,timeout):
                 q["mode"]=mode;p=ledger/(role+"."+mode+".private.log")
-                with p.open("xb") as log:
-                    try:
-                        proc=subprocess.run([sys.executable,"-B","-X","utf8","-c",CHILD],input=json.dumps(q).encode(),stdout=log,stderr=subprocess.STDOUT,cwd=str(Path(sys.executable).parent),env=env_for_tool(),timeout=timeout,check=False)
-                        row[mode+"_exit"]=proc.returncode
-                    finally:log.flush();os.fsync(log.fileno())
-                row[mode+"_log"]=ident(p)
-                need(proc.returncode==0,role+"_"+mode.upper()+"_EXIT")
-                return p.read_bytes()
-            check_identity(run_tool("identity",45),role,macs[role])
+                started=time.monotonic()
+                try:
+                    with p.open("xb") as log:
+                        try:
+                            proc=subprocess.run([sys.executable,"-B","-X","utf8","-c",CHILD],input=json.dumps(q).encode(),stdout=log,stderr=subprocess.STDOUT,cwd=str(Path(sys.executable).parent),env=env_for_tool(),timeout=timeout,check=False)
+                            row[mode+"_exit"]=proc.returncode
+                        finally:log.flush();os.fsync(log.fileno())
+                    need(proc.returncode==0,role+"_"+mode.upper()+"_EXIT")
+                    return p.read_bytes()
+                finally:
+                    row[mode+"_duration_seconds"]=round(time.monotonic()-started,3)
+                    if p.is_file():row[mode+"_log"]=ident(p)
+            check_identity(run_tool("identity",45),role,macs[role],identity_only=True)
             need(select_port(list_ports,port,op)==dev,"DEVICE_IDENTITY_CHANGED")
             row["device_identity_match"]=True;row["port"]=port
             stage=role+"_PREWRITE"
-            artifacts_check();tools_check()
+            prewrite_identity()
             need(select_port(list_ports,port,op)==dev,"DEVICE_IDENTITY_CHANGED")
-            if role=="TX":need(any(x["port"]==rx_runtime_port for x in enumerate_ports(list_ports)),"RX_RUNTIME_PORT_MISSING")
-            receipt=dict(schema="TASK004_I2_ROLE_ONE_USE_V1",role=role,build_sha=HEADS[role],binary_sha256=d,bytes=n,erase_range=[65536,end],proposal_sha256=PROPOSAL,owner_go=OWNER,port=port,max_launches=1)
+            if role=="TX":need(select_port(list_ports,rx_runtime_port,op)==read(ledger/"RX.runtime_device.private.json"),"RX_RUNTIME_DEVICE_CHANGED")
+            receipt=dict(schema="TASK004_I2_ROLE_ONE_USE_V1",role=role,build_sha=HEADS[role],binary_sha256=d,bytes=n,erase_range=[65536,end],proposal_sha256=PROPOSAL,owner_go=OWNER,port=port,device_identity_sha256=sha(ledger/(role+".device.private.json")),tool_identity=proposal["tools"][role],max_launches=1)
             write(ledger/(role+".receipt.json"),receipt)
             write(ledger/(role+".consumed.json"),dict(status="CONSUMED_BEFORE_WRITE_LAUNCH",receipt_sha256=sha(ledger/(role+".receipt.json"))))
             row["write_launches"]=1;report["write_launches"]+=1
@@ -353,14 +372,16 @@ def main():
             if role=="RX":rx_runtime_port=row["runtime"]["port"]
             print(role+" DEPLOYMENT PASS",flush=True)
         stage="FINAL_PRESERVATION"
-        artifacts_check()
-        for role,w in (("RX",repo),("TX",tx)):
-            need(git(w,"rev-parse","HEAD").decode().strip()==HEADS[role] and not git(w,"status","--porcelain","--untracked-files=all").strip(),"FINAL_SOURCE_IDENTITY")
+        prewrite_identity()
+        for role in ("RX","TX"):
+            meta=read(ledger/(role+".runtime_device.private.json"))
+            need(select_port(list_ports,meta["port"],op)==meta,"FINAL_RUNTIME_DEVICE_CHANGED")
         report["preservation"]="MATCH"
-        # This is I2 artifact/deployment acceptance only. I3 release and
-        # receipt are still absent and require a distinct Owner decision.
-        write(root/"I2_ARTIFACT_ACCEPTANCE.json",dict(schema="I2_ARTIFACT_ACCEPTANCE_V1",head=RX,status="I2_ACCEPTED",rx_single_slot_risk_accepted=True,roles=roles))
-        report["i2_artifact_acceptance_sha256"]=sha(root/"I2_ARTIFACT_ACCEPTANCE.json")
+        # Only evidence is emitted. Canonical I2 acceptance / I3 release
+        # remain absent until SA reviews the actual deployment.
+        need(not any(exists(root/n) for n in ("I2_ARTIFACT_ACCEPTANCE.json","I3_EXTERNAL_RELEASE.json","I3_RECEIPT.json","I3_ONE_USE")),"PHYSICAL_NAMESPACE_CONFLICT")
+        write(ledger/"I2_ARTIFACT_ACCEPTANCE_PROPOSED.json",dict(schema="I2_ARTIFACT_ACCEPTANCE_V1",head=RX,status="I2_ACCEPTED",rx_single_slot_risk_accepted=True,roles=roles))
+        report["proposed_i2_artifact_acceptance_sha256"]=sha(ledger/"I2_ARTIFACT_ACCEPTANCE_PROPOSED.json")
         write(ledger/"PASS.json",dict(status="I2_DEPLOYMENT_PASS_I3_HELD"))
         report["status"]="I2_DEPLOYMENT_PASS_I3_HELD";rc=0
     except BaseException as exc:
