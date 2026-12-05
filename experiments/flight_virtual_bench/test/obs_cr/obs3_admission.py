@@ -35,6 +35,8 @@ HOST_PATHS=tuple(sorted(E+'test/obs_cr/'+p for p in (
     'obs_transactions.py','obs_display.py','obs3_offline.py','test_obs_anchor_residual.py','test_obs_transaction_residual.py',
     'test_obs_admission_residual.py','test_obs_generation.cpp','test_obs_generation_emitted.py','OBS_RF01_GENERATION.log',
 )))+(E+'test/i2/i3_verify.py',E+'test/test_session.cpp')
+RX1_HOST_PATHS=tuple(E+'test/obs_cr/'+p for p in ('obs3_rx1_lineage.py','test_obs3_rx1.py','rx1_git_admission.py'))
+HOST_PATHS+=RX1_HOST_PATHS
 
 
 def pins(value, paths):

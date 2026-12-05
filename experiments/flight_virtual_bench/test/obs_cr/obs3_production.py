@@ -12,7 +12,7 @@ import secrets
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
-from obs3_admission import E, G, F, ROLES, GATES, PRIVATE, ROLE_PATHS, SOURCE_PATHS, HOST_PATHS, need, digest, hexid
+from obs3_admission import E, G, F, ROLES, GATES, PRIVATE, ROLE_PATHS, SOURCE_PATHS, HOST_PATHS, RX1_HOST_PATHS, need, digest, hexid
 from obs3_preflight import BASE, blob
 from obs3_offline import alias_free, clean_env, reject_overrides, collect_offline
 
@@ -20,7 +20,9 @@ MANIFEST_SHA='de450c739d91b3c45aca83ffbbd7d5d0f8e2e9df95c4cc3eae279cd6718d5294'
 PRIOR_APPS={'tx':(821088,'56cd2fbe6f1ded1b564e966bab1486d000006ac039b565346299f0babf38cf22'),'rx':(799536,'ce09406e0fedba1da29f7b020817b65a2de816198c557f11266afcc987e88f23')}
 PKGS={'framework-arduinoespressif32':'3.20017.0','tool-esptoolpy':'1.40501.0','toolchain-xtensa-esp32':'8.4.0+2021r2-patch5','toolchain-riscv32-esp':'8.4.0+2021r2-patch5','tool-scons':'4.40801.0'}
 CHIPS={'fcl_tx':('esp32','toolchain-xtensa-esp32','xtensa-esp32-elf'),'fcl_rx':('esp32c3','toolchain-riscv32-esp','riscv32-esp-elf')}
-from obs3_mem1_predecessor import NAMESPACE, RELEASE, RECEIPT, ADMISSION_DIR, OLD_HEAD, OLD_TREE, OLD_ADMISSION, collect_predecessor, reject_old_lease
+from obs3_mem1_predecessor import OLD_HEAD, OLD_TREE, OLD_ADMISSION, collect_predecessor
+import obs3_rx1_lineage as rx1
+from obs3_rx1_lineage import NAMESPACE, RELEASE, RECEIPT, ADMISSION_DIR, TX_HEAD, TX_TREE, TX_ADMISSION, SCOPE, OWNER_PREFIX, RX_ROLE
 
 
 def sha(p):
@@ -88,7 +90,8 @@ def collect_source(repo,head):
     current,old=tree(head),tree(BASE);frozen={p:v[2] for p,v in old.items() if v[1]=='blob' and ((p.startswith('experiments/') and not p.startswith(E)) or p in (E+'include/fc_link.h',E+'src/fc_link.cpp',E+'src/fc_crypto.cpp'))}
     need(len(frozen)==132 and all(current.get(p)==old[p] for p in frozen),'frozen132 identity')
     scope={p:v for p,v in current.items() if p.startswith(E) or p in frozen}
-    need(set(SOURCE_PATHS+HOST_PATHS)<=set(scope),'compile/host closure missing')
+    historical=tuple(p for p in HOST_PATHS if p not in RX1_HOST_PATHS) if head==TX_HEAD else HOST_PATHS
+    need(set(SOURCE_PATHS+historical)<=set(scope),'compile/host closure missing')
     for p,(mode,kind,identity) in scope.items():
         f=alias_free(repo/p);need(kind=='blob' and mode in ('100644','100755') and f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(repo),'unsafe tracked source path')
         need(blob(f.read_bytes())==identity,'checkout blob mismatch '+p)
@@ -182,14 +185,18 @@ class LocalContext:
             need(prior_sdk['defined_external_c_symbol'] is True and all(sdk[role]['files'][k]['sha256']==prior_sdk[k+'_sha256'] for k in ('header','archive')),'prior SDK mismatch')
         return dict(source=source,sdk=sdk,private=private)
     def offline(self):
-        root=self.root/ADMISSION_DIR;need(root.is_dir(),'installed-only prerequisite missing')
-        return collect_offline(root,self.head,self.core,read_json,command)
+        # Retain the actual accepted MEM1 resolver proof, not a fabricated new probe.
+        root=self.root/'OBS3_MEM1_ADMISSION';need(root.is_dir(),'installed-only prerequisite missing')
+        return collect_offline(root,TX_HEAD,self.core,read_json,command)
     def observe(self):
         need(self.gatefile is not None,'release gate evidence required');offline=self.offline();gates=collect_gates(self.repo,self.head,self.gatefile)
-        need(self.head!=OLD_HEAD,'MEM1 predecessor source cannot authorize successor')
+        need(self.head not in (OLD_HEAD,TX_HEAD) and self.gatefile==self.root/ADMISSION_DIR/'OBS3_GATE_EVIDENCE.json','RX1 exact successor gate/source required')
         x=self.inputs();pred=collect_predecessor(self.root,read_json=read_json,sha=sha,digest=digest,git=git,common=common,alias_free=alias_free,need=need,hexid=hexid)
         need(pred['prior_receipt_sha256']==x['private']['prior_receipt_sha256'],'MEM1 predecessor prior receipt mismatch')
-        return dict(**x,gates=gates,offline=offline,predecessor=pred)
+        need(not (self.repo/E/'.pio/build/fcl_tx').exists(),'RX1 TX build namespace forbidden')
+        tx=rx1.collect_tx(self,x,gates,offline,pred,sys.modules[__name__])
+        host=collect_rx1_host(self.root/ADMISSION_DIR,self.head,x['source']['tree'])
+        return dict(**x,gates=gates,offline=offline,predecessor=pred,tx_lineage=tx,rx1_host=host)
     def review(self):
         # Read-only preflight is deliberately not an admission snapshot.
         # Missing candidate private files are reported, never copied.
@@ -199,18 +206,26 @@ class LocalContext:
     def settings(self):return dict(repo=str(self.repo),head=self.head,prior=str(self.prior),original=str(self.original),core=str(self.core),gatefile=str(self.gatefile))
 
 
+def collect_rx1_host(folder,head,tree):
+    folder=alias_free(folder);p=alias_free(folder/'RX1_HOST_EVIDENCE.json');m=read_json(p)
+    need(set(m)=={'schema','head','tree','command','exit','tests','log_sha256'} and m['schema']=='OBS3_MEM1_RX1_HOST_V1' and m['head']==head and m['tree']==tree and m['command']=='python -I -B -X utf8 test_obs3_rx1.py' and m['exit']==0 and type(m['tests']) is int and m['tests']==28,'RX1 focused host evidence')
+    log=alias_free(folder/'RX1_HOST_FOCUSED.log');need(sha(log)==m['log_sha256'],'RX1 host log identity')
+    b=log.read_bytes();need(b'RX1_FOCUSED_EXIT=0' in b and ('RX1_TESTS='+str(m['tests'])).encode() in b,'RX1 host log status')
+    return m
+
 def approval_schema(snapshot):
-    s=snapshot['source'];return dict(schema='OBS3_EXTERNAL_RELEASE_V1',scope='OBS3_OFFLINE_DUAL_BUILD_ONLY',head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),sa_disposition='D01_D11_B1_B2_B3_ACCEPTED',owner_go='OBS3_BUILD_GO '+s['head']+' '+digest(snapshot))
+    s=snapshot['source'];return dict(schema='OBS3_EXTERNAL_RELEASE_V1',scope=SCOPE,head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),sa_disposition='D01_D11_B1_B2_B3_ACCEPTED',owner_go=OWNER_PREFIX+s['head']+' '+digest(snapshot))
 
 
 def validate(snapshot,receipt,approval):
     # Owner release is an independent local trust anchor, not created by this
     # launcher; no receipt can self-authorize. Local filesystem administration
     # is the trust boundary (not a cryptographic signature protocol).
-    pred=snapshot['predecessor'];need(snapshot['source']['head']!=OLD_HEAD and pred['head']==OLD_HEAD and pred['tree']==OLD_TREE and pred['admission_sha256']==OLD_ADMISSION and pred['status']=='CONSUMED_STOP','MEM1 predecessor binding')
+    pred=snapshot['predecessor'];need(snapshot['source']['head'] not in (OLD_HEAD,TX_HEAD) and pred['head']==OLD_HEAD and pred['tree']==OLD_TREE and pred['admission_sha256']==OLD_ADMISSION and pred['status']=='CONSUMED_STOP','RX1 predecessor binding')
+    tx=snapshot['tx_lineage'];need(tx['head']==TX_HEAD and tx['tree']==TX_TREE and tx['admission_sha256']==TX_ADMISSION and tx['terminal_sha256']==rx1.TX_TERMINAL and tx['artifacts']==rx1.artifact_pins() and tx['memory']==rx1.MEMORY and tx['collection']['ok'] is True,'RX1 retained TX binding')
     need(type(approval) is dict and set(approval)==set(approval_schema(snapshot))|{'sa_review_url'} and all(approval[k]==v for k,v in approval_schema(snapshot).items()),'external exact Owner/SA release')
     need(re.fullmatch(r'https://github\.com/nguyenbui5701/BioButterfly_ESP/pull/4#issuecomment-[0-9]+',approval['sa_review_url']) is not None,'SA review identity')
-    s=snapshot['source'];expected=dict(schema='OBS3_ONE_USE_V1',status='NEW',scope='OBS3_OFFLINE_DUAL_BUILD_ONLY',head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),release_sha256=digest(approval),roles=list(ROLES),prior_receipt_sha256=snapshot['private']['prior_receipt_sha256'])
+    s=snapshot['source'];expected=dict(schema='OBS3_ONE_USE_V1',status='NEW',scope=SCOPE,head=s['head'],tree=s['tree'],admission_sha256=digest(snapshot),release_sha256=digest(approval),roles=[RX_ROLE],prior_receipt_sha256=snapshot['private']['prior_receipt_sha256'])
     need(receipt==expected,'receipt mismatch')
 
 
@@ -219,32 +234,33 @@ def trusted_root(ctx):
 
 
 def prehook(ctx,role,lease):
+    rx1.require_rx(role)
     root=trusted_root(ctx);p=root/NAMESPACE
-    need(role in ROLES and p.is_dir() and not p.is_symlink() and not (p/'STOP.json').exists() and not (p/'PASS.json').exists(),'no active OBS3 lease')
-    receipt=read_json(p/'receipt.json');approval=read_json(root/RELEASE);snapshot=ctx.observe();validate(snapshot,receipt,approval)
+    need(p.is_dir() and not p.is_symlink() and not (p/'STOP.json').exists() and not (p/'PASS.json').exists(),'no active OBS3 lease')
+    receipt=read_json(p/'receipt.json');need(receipt==read_json(root/RECEIPT),'RX1 canonical receipt');approval=read_json(root/RELEASE);snapshot=ctx.observe();validate(snapshot,receipt,approval)
     need(read_json(p/'context.json')==ctx.settings(),'lease context mismatch')
     issued=read_json(p/(role+'.lease'));need(issued==dict(role=role,head=receipt['head'],lease=lease) and hexid(lease,64),'wrong role/lease')
-    reject_old_lease(snapshot,lease,need)
-    need(role!='fcl_rx' or read_json(p/'fcl_tx.collection')['ok'] is True,'TX collection not complete')
+    rx1.reject_legacy_lease(snapshot,lease)
+    need(not any(x.name.startswith('fcl_tx.') for x in p.iterdir()),'RX1 TX dispatch forbidden')
     exclusive(p/(role+'.consumed'),issued);return receipt['head']
 
 
 def launch(ctx,receipt,driver):
-    root=trusted_root(ctx);approval=read_json(root/RELEASE);snapshot=ctx.observe();validate(snapshot,receipt,approval)
+    root=trusted_root(ctx);need(receipt==read_json(root/RECEIPT),'RX1 canonical receipt');approval=read_json(root/RELEASE);snapshot=ctx.observe();validate(snapshot,receipt,approval)
     p=root/NAMESPACE;p.mkdir(exist_ok=False)
     try:
         exclusive(p/'receipt.json',receipt);exclusive(p/'context.json',ctx.settings())
-        for role in ROLES:
+        for role in (RX_ROLE,):
             need(ctx.observe()==snapshot and read_json(root/RELEASE)==approval,'identity changed before role')
             exclusive(p/(role+'.integrity_before_build'),dict(admission_sha256=digest(snapshot)))
-            lease=secrets.token_hex(32);reject_old_lease(snapshot,lease,need);exclusive(p/(role+'.lease'),dict(role=role,head=receipt['head'],lease=lease))
+            lease=secrets.token_hex(32);rx1.reject_legacy_lease(snapshot,lease);exclusive(p/(role+'.lease'),dict(role=role,head=receipt['head'],lease=lease))
             rc=driver.build(role,lease,p);exclusive(p/(role+'.exit'),dict(exit=rc));need(type(rc) is int and rc==0 and (p/(role+'.consumed')).is_file(),'build or prehook failure')
             need(ctx.observe()==snapshot,'identity changed after role build')
             exclusive(p/(role+'.integrity_after_build'),dict(admission_sha256=digest(snapshot)))
             result=driver.collect(role,p);need(type(result) is dict and result.get('ok') is True,'artifact collection failure')
             need(ctx.observe()==snapshot,'identity changed during role collection')
             exclusive(p/(role+'.integrity_after_collection'),dict(admission_sha256=digest(snapshot)));exclusive(p/(role+'.collection'),result)
-        need(ctx.observe()==snapshot,'identity changed after build');exclusive(p/'PASS.json',dict(status='DUAL_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED'));return True
+        need(ctx.observe()==snapshot,'identity changed after build');exclusive(p/'PASS.json',dict(status='RX1_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED'));return True
     except BaseException:
         if not (p/'STOP.json').exists():exclusive(p/'STOP.json',dict(status='CONSUMED_STOP'))
         raise
@@ -264,6 +280,7 @@ class OfflineDriver:
         if args[1:5]==['-I','-B','-m','platformio']:
             cache=Path(log).parent/'guard_pycache';cache.mkdir(exist_ok=True);need(not any(cache.iterdir()),'guard cache not empty');env['OBS3_GUARD_CACHE']=str(cache)
             args=[sys.executable,'-I','-B','-X','pycache_prefix='+str(cache),str(Path(__file__).with_name('obs3_offline.py')),'cli',str(self.ctx.core),*args[5:]]
+        args=rx1.utf8_argv(args,sys.executable,lease,timeout)
         with Path(log).open('xb') as out:
             rc=self.process(args,cwd=self.ctx.repo/E,env=env,stdout=out,stderr=subprocess.STDOUT,timeout=timeout,check=False).returncode
         if 'OBS3_GUARD_CACHE' in env and rc==0:
@@ -271,28 +288,53 @@ class OfflineDriver:
             if lease is not None and rc==0:need(b'OBS3_INSTALLED_ONLY_GUARD_ACTIVE=scons' in raw,'SCons guard evidence missing')
         return rc
     def build(self,role,lease,ledger):
-        need(role in ROLES and hexid(lease,64),'offline build role/lease')
+        rx1.require_rx(role);need(hexid(lease,64),'offline build role/lease')
         return self.run(ledger/(role+'.build.log'),[sys.executable,'-I','-B','-m','platformio','run','-v','-e',role],lease,1800)
     def collect(self,role,ledger):
-        need(role in ROLES,'collection role');chip,tool,prefix=CHIPS[role];packages=self.ctx.core/'packages';framework=packages/'framework-arduinoespressif32';esptool=packages/'tool-esptoolpy/esptool.py';part=framework/'tools/gen_esp32part.py';exe='.exe' if os.name=='nt' else '';nm=packages/tool/'bin'/(prefix+'-nm'+exe);size=packages/tool/'bin'/(prefix+'-size'+exe)
+        rx1.require_rx(role);chip,tool,prefix=CHIPS[role];packages=self.ctx.core/'packages';framework=packages/'framework-arduinoespressif32';esptool=packages/'tool-esptoolpy/esptool.py';part=framework/'tools/gen_esp32part.py';exe='.exe' if os.name=='nt' else '';nm=packages/tool/'bin'/(prefix+'-nm'+exe);size=packages/tool/'bin'/(prefix+'-size'+exe)
         root=self.ctx.repo/E/'.pio/build'/role;files={n:root/n for n in ('firmware.bin','bootloader.bin','partitions.bin','firmware.elf','firmware.map')};files['boot_app0.bin']=framework/'tools/partitions/boot_app0.bin'
         need(all(p.is_file() and p.stat().st_size>0 for p in files.values()) and all(p.is_file() for p in (esptool,part,nm,size)),'missing build artifacts/tools')
         calls={'packages':[sys.executable,'-I','-B','-m','platformio','pkg','list','-e',role],'app_image':[sys.executable,'-E','-s','-B',esptool,'--chip',chip,'image_info',files['firmware.bin']],'boot_image':[sys.executable,'-E','-s','-B',esptool,'--chip',chip,'image_info',files['bootloader.bin']],'partition':[sys.executable,'-E','-s','-B',part,files['partitions.bin']],'nm':[nm,'-g','--defined-only',files['firmware.elf']],'nm_demangled':[nm,'-C','--defined-only',files['firmware.elf']],'size':[size,'-A',files['firmware.elf']]}
         logs={}
         for name,args in calls.items():
             path=ledger/(role+'.'+name+'.log');rc=self.run(path,args);need(rc==0 and path.stat().st_size>0,'artifact collection command '+name);logs[name]={'exit':rc,'sha256':sha(path)}
-        raw=(ledger/(role+'.nm.log')).read_text(errors='replace');need(re.search(r'^\s*[0-9a-fA-F]+\s+T\s+mbedtls_ct_memcmp\s*$',raw,re.M) is not None,'linked C symbol missing')
-        return dict(ok=True,artifacts={n:dict(bytes=p.stat().st_size,sha256=sha(p)) for n,p in files.items()},logs=logs,artifact_review='I2_F01_F02_HELD')
+        raw=(ledger/(role+'.nm.log')).read_text(encoding='utf-8',errors='replace');need(re.search(r'^\s*[0-9a-fA-F]+\s+T\s+mbedtls_ct_memcmp\s*$',raw,re.M) is not None,'linked C symbol missing')
+        memlog=ledger/(role+'.mem1_nm_size.log')
+        need(self.run(memlog,[nm,'-S','-C','--defined-only',files['firmware.elf']])==0,'RX1 linked memory symbol inspection')
+        memory=rx1.memory_qualification(files['firmware.map'],files['firmware.elf'],memlog,sys.modules[__name__])
+        return dict(ok=True,artifacts={n:dict(bytes=p.stat().st_size,sha256=sha(p)) for n,p in files.items()},logs=logs,memory=memory,artifact_review='I2_F01_F02_HELD')
 
 
 def hook(role):
+    rx1.require_rx(role)
     repo=Path(__file__).resolve().parents[4];root=common(repo)/'task004_private';p=root/NAMESPACE
     need(p.is_dir() and not p.is_symlink(),'OBS3_BUILD_HELD: no active ledger')
     settings=read_json(p/'context.json');need(Path(settings['repo']).resolve()==repo,'wrong worktree lease')
     return prehook(LocalContext(**settings),role,os.environ.get('OBS3_LEASE',''))
 
 
+def role_artifact_identities(repo,head):
+    """Read-only I2/I3 identity admission; never grants deployment authority."""
+    rx1.normalize_process()
+    repo=alias_free(Path(repo));root=common(repo)/'task004_private';ld=alias_free(root/NAMESPACE)
+    need(ld.is_dir() and not (ld/'STOP.json').exists() and read_json(ld/'PASS.json')=={'status':'RX1_BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED'},'RX1 completed ledger required')
+    need(not any(p.name.startswith('fcl_tx.') for p in ld.iterdir()),'RX1 unexpected TX record')
+    ctx=LocalContext(**read_json(ld/'context.json'));need(ctx.repo==repo and ctx.head==head and ctx.root==root,'RX1 artifact context')
+    snapshot=ctx.observe();receipt=read_json(ld/'receipt.json');approval=read_json(root/RELEASE);validate(snapshot,receipt,approval);need(receipt==read_json(root/RECEIPT),'RX1 canonical receipt')
+    need(read_json(ld/'fcl_rx.exit')=={'exit':0},'RX1 RX exit')
+    for name in ('before_build','after_build','after_collection'):need(read_json(ld/('fcl_rx.integrity_'+name))=={'admission_sha256':digest(snapshot)},'RX1 RX integrity')
+    lease=read_json(ld/'fcl_rx.lease');need(set(lease)=={'role','head','lease'} and lease['role']==RX_ROLE and lease['head']==head and hexid(lease['lease'],64) and read_json(ld/'fcl_rx.consumed')==lease,'RX1 RX lease')
+    rx1.reject_legacy_lease(snapshot,lease['lease'])
+    c=read_json(ld/'fcl_rx.collection');need(c['ok'] is True and c['artifact_review']=='I2_F01_F02_HELD' and set(c['logs'])==set(rx1.LOGS),'RX1 RX collection')
+    rx1.verify_artifacts(repo,ctx.core,RX_ROLE,c['artifacts'],sys.modules[__name__])
+    for n,v in c['logs'].items():need(v['exit']==0 and sha(alias_free(ld/('fcl_rx.'+n+'.log')))==v['sha256'],'RX1 RX collection log mutation')
+    folder=repo/E/'.pio/build'/RX_ROLE
+    need(c['memory']==rx1.memory_qualification(folder/'firmware.map',folder/'firmware.elf',ld/'fcl_rx.mem1_nm_size.log',sys.modules[__name__]),'RX1 memory identity')
+    return {'TX':{'build_sha':TX_HEAD,'binary_sha256':snapshot['tx_lineage']['artifacts']['firmware.bin']['sha256']},'RX':{'build_sha':head,'binary_sha256':c['artifacts']['firmware.bin']['sha256']}}
+
+
 def main():
+    rx1.normalize_process()
     p=argparse.ArgumentParser();p.add_argument('--head',required=True);p.add_argument('--prior',required=True);p.add_argument('--original',required=True);p.add_argument('--core',required=True);p.add_argument('--gates');p.add_argument('--receipt');a=p.parse_args()
     try:
         ctx=LocalContext(Path(__file__).resolve().parents[4],a.head,a.prior,a.original,a.core,a.gates)

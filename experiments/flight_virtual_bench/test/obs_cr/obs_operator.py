@@ -335,7 +335,7 @@ class ConsoleOperator:
 def launch_physical(receipt_path):
     # Proposed local trust contract, deliberately no receipt/approval issuer.
     # A future I2/I3 review must freeze this exact contract and actual identities.
-    from obs3_production import E, common, collect_source, read_json, exclusive, sha as file_sha
+    from obs3_production import E, common, collect_source, read_json, exclusive, sha as file_sha, role_artifact_identities
     from obs3_admission import digest, hexid
     repo=Path(__file__).resolve().parents[4];root=common(repo)/'task004_private';need(root.is_dir() and not root.is_symlink(),'physical ledger root')
     receipt_path=Path(receipt_path);need(not receipt_path.is_symlink() and receipt_path.resolve()==root/'I3_RECEIPT.json','canonical physical receipt')
@@ -347,9 +347,10 @@ def launch_physical(receipt_path):
     source=collect_source(repo,release['head']);need(source['tree']==release['tree'] and digest(source)==release['source_sha256'],'physical source identity')
     need(file_sha(root/'I2_ARTIFACT_ACCEPTANCE.json')==release['i2_sha256'] and i2.get('schema')=='I2_ARTIFACT_ACCEPTANCE_V1' and i2.get('head')==release['head'] and i2.get('status')=='I2_ACCEPTED' and i2.get('rx_single_slot_risk_accepted') is True and i2.get('roles')==release['roles'],'I2 acceptance')
     need(set(release['roles'])==set(ROLES) and set(release['ports'])==set(ROLES) and set(release['reset_modes'])==set(ROLES),'physical role inventory')
+    actual_roles=role_artifact_identities(repo,release['head']);need(release['roles']==actual_roles,'role artifact lineage mismatch')
     builds={}
     for r in ROLES:
-        v=release['roles'][r];need(set(v)=={'build_sha','binary_sha256'} and v['build_sha']==release['head'] and hexid(v['binary_sha256'],64),'role artifact identity');p=repo/E/'.pio/build'/('fcl_'+r.lower())/'firmware.bin';need(p.is_file() and file_sha(p)==v['binary_sha256'],'role binary identity');builds[r]=v['build_sha'];identity(release['ports'][r])
+        v=actual_roles[r];need(set(v)=={'build_sha','binary_sha256'} and hexid(v['build_sha'],40) and hexid(v['binary_sha256'],64),'role artifact identity');builds[r]=v['build_sha'];identity(release['ports'][r])
     plan=held_plan(release['reset_modes']);need(digest(plan)==release['plan_sha256'],'physical plan identity')
     # Exclusive namespace is consumed BEFORE any serial import or enumeration.
     ledger=root/'I3_ONE_USE';ledger.mkdir(exist_ok=False);exclusive(ledger/'receipt.json',receipt);engine=None

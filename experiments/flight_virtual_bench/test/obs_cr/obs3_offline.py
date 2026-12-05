@@ -231,7 +231,7 @@ def guarded_main(mode,core,args):
         need(Path(get_core_package_dir('tool-scons',auto_install=False) or '.').resolve()==scons.parent,'installed SCons resolution');rc=0
     else:
         from platformio.__main__ import main
-        need((len(args)==4 and args[:3]==['run','-v','-e'] or len(args)==4 and args[:3]==['pkg','list','-e']) and args[3] in ('fcl_tx','fcl_rx'),'unsupported guarded CLI')
+        need((len(args)==4 and args[:3]==['run','-v','-e'] or len(args)==4 and args[:3]==['pkg','list','-e']) and args[3]=='fcl_rx','unsupported guarded CLI (RX1 only)')
         if args[0]=='run':need(hexid(os.environ.get('OBS3_LEASE'),64),'missing role lease')
         rc=main(['platformio',*args])
     return 1 if violations else rc
