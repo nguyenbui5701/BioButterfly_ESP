@@ -488,12 +488,74 @@ class RxStartup:
         return not buf or any(x.startswith(buf) for x in (STALE_LOCAL_TAIL,RX_BANNER+b"\n",RX_BANNER+b"\r\n",b"FC_OBS_BOOT ",b"FC_OBS_LOCAL ")) or (buf.startswith((b"FC_OBS_BOOT ",b"FC_OBS_LOCAL ")) and re.fullmatch(rb"[A-Za-z0-9_= ,\r]+",buf) is not None)
 
 
+def recover_silent_rx(s,device,serial,list_ports,op,raw,startup,private,deadline):
+    """One operator reset, only after zero received bytes; one CDC re-open at most."""
+    import msvcrt
+    limit=min(deadline,time.monotonic()+30)
+    confirmed=False;confirmed_at=None;reopened=False;buf=b"";total=0
+    last_data=time.monotonic()
+    original=device
+    write(private/"RX.manual_reset_requested.json",{"received_bytes":0,"maximum_manual_resets":1})
+    progress("RX ZERO bytes: release BOOT, press RX RESET ONCE, then press Enter. Do NOT reset again.")
+    while time.monotonic()<limit:
+        if not confirmed and msvcrt.kbhit():
+            ch=msvcrt.getwch()
+            if ch=="\r":
+                confirmed=True;confirmed_at=time.monotonic()
+                write(private/"RX.manual_reset_confirmed.json",{"operator_confirmed":True})
+            elif ch in ("\x03","\x1b"):
+                raise ValueError("RX_MANUAL_RESET_CANCELLED")
+        ports=enumerate_ports(list_ports)
+        matches=[d for d in ports if re.sub(r"[:-]","",d["serial"] or "").lower()==re.sub(r"[:-]","",original["serial"] or "").lower()]
+        need(len(matches)<=1,"RX_RESET_DEVICE_AMBIGUOUS")
+        if matches:
+            current=matches[0];op.identity(current)
+            need((current["vid"],current["pid"],current["location"])==(original["vid"],original["pid"],original["location"]),"RX_RESET_DEVICE_SUBSTITUTED")
+            need(select_port(list_ports,current["port"],op)==current,"RX_RESET_DEVICE_CHANGED")
+        else:
+            current=None
+        if current!=device or not s.is_open:
+            need(not total and not reopened,"RX_RESET_STREAM_INTERRUPTED")
+            if s.is_open:s.close()
+            if current is not None:
+                s.port=current["port"];s.dtr=False;s.rts=False
+                s.open();reopened=True;device=current
+                progress("RX CDC re-opened on "+device["port"])
+        if current is not None and s.is_open:
+            need(not s.dtr and not s.rts,"RX_RESET_CONTROL_LINES")
+            try:
+                b=s.read(8192)
+            except (serial.SerialException,OSError):
+                need(not total and not reopened,"RX_RESET_READ_FAILED")
+                s.close();time.sleep(.05);continue
+            if b:
+                raw.write(b);raw.flush();total+=len(b);buf+=b;last_data=time.monotonic()
+                need(total<=MAX_RAW,"RUNTIME_RAW_BOUND")
+                while b"\n" in buf:
+                    line,buf=buf.split(b"\n",1);line=line.rstrip(b"\r")
+                    need(len(line)<=4096 and startup.accept(line,False),"RX_RESET_UNEXPECTED_STARTUP")
+                need(len(buf)<=4096 and startup.prefix(buf),"RX_RESET_UNEXPECTED_PREFIX")
+            if confirmed and time.monotonic()-confirmed_at>=1 and time.monotonic()-last_data>=.5:
+                # Same COM can keep a stale Windows handle after reset. Re-open
+                # once only when no bytes were captured; never discard a stream.
+                if not total and not reopened:
+                    s.close();s.port=current["port"];s.dtr=False;s.rts=False;s.open()
+                    reopened=True;device=current;last_data=time.monotonic()
+                    progress("RX CDC re-opened on "+device["port"])
+                    continue
+                need(select_port(list_ports,device["port"],op)==device,"RX_RESET_DEVICE_CHANGED")
+                return device,buf,total,reopened
+        time.sleep(.02)
+    raise ValueError("RX_MANUAL_RESET_RECOVERY_TIMEOUT")
+
+
 def rx_command_runtime(device,serial,list_ports,op,parser,private):
-    # One stable normal-mode connection. No reset, re-open, ARM or flash.
+    # Normal mode; at most one operator reset and one CDC re-open after zero bytes. No ARM or flash.
     s=serial.Serial(port=None,baudrate=115200,timeout=0,write_timeout=1,exclusive=True)
     s.dtr=False;s.rts=False;s.port=device["port"]
     buf=b"";total=0;banner=False;boot=None;parts={};status=None
     startup=RxStartup(parser)
+    manual_reset=False;reset_reopened=False
     status_info=False;status_banner=False;end_sent=False;end_at=None
     transition=None;marker=None;local=None;end_ack=None;end_info=False;end_banner=False
     commands=[]
@@ -528,6 +590,7 @@ def rx_command_runtime(device,serial,list_ports,op,parser,private):
             # An exact live banner must precede the fresh status group.
             send("info","initial_info");send("status","status_sent")
             deadline=time.monotonic()+90;last_data=time.monotonic();next_log=last_data+5
+            silence_until=last_data+4
             while time.monotonic()<deadline:
                 bound();b=s.read(8192)
                 if b:
@@ -573,6 +636,12 @@ def rx_command_runtime(device,serial,list_ports,op,parser,private):
                             end_ack=d;progress("RX complete current-boot DISARMED/zero end state verified")
                     need(len(buf)<=4096,"RUNTIME_PARTIAL_BOUND")
                 now=time.monotonic();idle=now-last_data
+                if not total and not manual_reset and now>=silence_until:
+                    manual_reset=True
+                    device,buf,total,reset_reopened=recover_silent_rx(s,device,serial,list_ports,op,raw,startup,private,deadline)
+                    send("info","post_reset_info");send("status","post_reset_status")
+                    last_data=time.monotonic();next_log=last_data+5
+                    continue
                 if status is None and set(parts)==RX_PARTS and not status_info and idle>=.5:
                     need(not buf or partial_status(buf[:-1] if buf.endswith(b"\r") else buf),"RX_COMMAND_BAD_STATUS_PREFIX")
                     rx_diagnostics_check(parts);send("info","status_tail_info");status_info=True
@@ -594,7 +663,7 @@ def rx_command_runtime(device,serial,list_ports,op,parser,private):
                     need(not buf or (end_info and not end_banner and banner_prefix(buf)),"RX_COMMAND_BAD_FINAL_PREFIX")
                     if not buf and (not end_info or end_banner) and idle>=1:
                         bound();write(private/"RX.runtime_device.private.json",device)
-                        return boot,parts,status,transition,local,end_ack,{"commands":commands,"stale_local_tail_isolated":startup.stale,"startup_local_observed":startup.local,"startup_boot_matches_status":startup.boot==boot if startup.boot is not None else None,"status_tail_info":status_info,"end_tail_info":end_info,"all_received_banners_complete":True}
+                        return boot,parts,status,transition,local,end_ack,{"commands":commands,"manual_reset_confirmed":manual_reset,"reset_cdc_reopened":reset_reopened,"stale_local_tail_isolated":startup.stale,"startup_local_observed":startup.local,"startup_boot_matches_status":startup.boot==boot if startup.boot is not None else None,"status_tail_info":status_info,"end_tail_info":end_info,"all_received_banners_complete":True}
                 if now>=next_log:
                     progress("RX waiting: info="+str(banner)+" status="+str(len(parts))+"/11 full="+str(status is not None)+" end="+str(end_ack is not None));next_log=now+5
                 time.sleep(.02)
@@ -692,15 +761,31 @@ def discover_rx(list_ports,op,mac,previous,seconds=60):
             next_log=now+5
         time.sleep(min(.5,deadline-now))
 
+def silent_prior_stop(base):
+    folder=base/"TASK004_I2_DEPLOY_SIMPLE_RX_RECONNECT"
+    archive=folder.with_suffix(".zip")
+    need(ident(archive)=={"bytes":435,"sha256":"9c515942546b6e84b088cc3bb53630796b2018e3d371c1fa6f1958819e6b6fac"},"RX_SILENT_STOP_ARCHIVE")
+    terminal=(folder/"terminal.json").read_bytes()
+    with zipfile.ZipFile(archive) as z:
+        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==terminal,"RX_SILENT_STOP_TERMINAL")
+    empty={"bytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+    expected=dict(builds=0,collection_reruns=0,exit=1,failure="RX_COMMAND_RUNTIME_INCOMPLETE",i3="HELD",mode="RX_RECONNECT_TX_NO_RX_REFLASH",raw_logs={"RX.runtime.raw":empty},roles={},source="95d9cb8cb66f43032c3de5c0362689e482a0f8d5",stage="RX_CONTINUATION",status="STOP",write_invocations=0)
+    need(json.loads(terminal)==expected,"RX_SILENT_STOP")
+    private=folder/"PRIVATE_DO_NOT_SHARE"
+    need(ident(private/"RX.runtime.raw")==empty and not any(f.name.startswith("TX.") for f in private.iterdir()),"RX_SILENT_STOP_ACTIVITY")
+    return ident(folder/"terminal.json")
+
 def resume_rx(base,mac,serial,list_ports,op,parser,private):
     row,old_boot,old_local,old_parts,old_status,old_meta,logs,terminal=original_rx(base,mac,parser)
     previous,previous_boot,prior_pass=port_collision_prior(base,mac,op,parser)
-    last_stop=reconnect_prior_stop(base)
+    last_stop=silent_prior_stop(base)
     device=discover_rx(list_ports,op,mac,previous)
     port=device["port"]
-    progress("RX retained write verified; confirming current boot, NO RESET")
+    progress("RX retained write verified; confirm current boot (one manual reset only if silent)")
     boot,parts,status,transition,local,ack,commands=rx_command_runtime(device,serial,list_ports,op,parser,private)
-    progress("RX current boot "+("unchanged" if boot==previous_boot else "changed after reconnect")+"; complete safe state verified")
+    device=json.loads((private/"RX.runtime_device.private.json").read_bytes());port=device["port"]
+    need(not commands["manual_reset_confirmed"] or boot!=previous_boot,"RX_RESET_BOOT_NOT_CHANGED")
+    progress("RX current boot "+("unchanged" if boot==previous_boot else "changed")+"; complete safe state verified")
     need(select_port(list_ports,port,op)==device,"RX_CONTINUATION_DEVICE_CHANGED")
     evidence=dict(exact_banner=True,banner=RX_BANNER.decode("ascii"),fresh_boot=False,boot_record=None,local_boot_state=None,rx_boot_zero=None,current_boot_bound=True,current_boot_matches_original=boot==old_boot["boot"],current_boot_matches_previous=boot==previous_boot,usb_metadata_matches_previous=device==previous,retained_original_boot_zero=True,retained_original_boot_state={k:v for k,v in old_local.items() if k!="boot"},safe_closed=True,current_disarmed=True,local_end_state={k:v for k,v in local.items() if k!="boot"},local_transition_state={k:v for k,v in transition.items() if k!="boot"},end_ack=ack,status_group_complete=True,closed_status=status,status_diagnostics={k+":"+str(j):{a:b for a,b in d.items() if a!="boot"} for (k,j),d in parts.items()},fault_observed=False,port=port,status_parts=len(parts),boot_id_private=True,status_source="command_driven_pre_end_closed_and_current_disarmed",original_usb_metadata_available=old_meta is not None,original_raw=logs["RX.runtime.raw"],raw=ident(private/"RX.runtime.raw"),command_recovery=commands)
     result=dict(row,status="PASS",write_invocations=0,retained_write_invocations=1,retained_terminal=terminal,retained_write_log=logs["RX.write.log"],last_stop_terminal=last_stop,prior_pass_terminal=prior_pass,runtime=evidence,port=port)
@@ -711,19 +796,19 @@ def main():
     p.add_argument("--base",default=r"D:\Vibecode\biobutterfly")
     p.add_argument("--source",required=True,help="Git commit of this launcher (run record only)")
     p.add_argument("--owner-go",action="store_true",help="Owner approved USB-only run and RX risk")
-    p.add_argument("--continue-tx",action="store_true",help="Retain RX write; command-driven current safe state, no RX reset or reflash")
+    p.add_argument("--continue-tx",action="store_true",help="Retain RX write; one manual reset only if silent; no RX reflash")
     a=p.parse_args()
     need(a.owner_go,"OWNER_GO_REQUIRED")
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
     base=Path(a.base).resolve()
     repos={"RX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7]),"TX":base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])}
     need(a.continue_tx,"RX_RECONNECT_TX_ONLY_REQUIRED")
-    out=base/"TASK004_I2_DEPLOY_SIMPLE_RX_RECONNECT"
+    out=base/"TASK004_I2_DEPLOY_SIMPLE_RX_RESET_RECOVERY"
     archive=out.with_suffix(".zip")
     need(not archive.exists() and not archive.is_symlink(),"RUN_EXISTS")
     out.mkdir(exist_ok=False)
     private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="RX_RECONNECT_TX_NO_RX_REFLASH")
+    report=dict(source=a.source,status="STOP",roles={},i3="HELD",write_invocations=0,builds=0,collection_reruns=0,mode="RX_RESET_RECOVERY_TX_NO_RX_REFLASH")
     stage="CHECK_FILES";rc=1
     try:
         progress("Checking retained RX evidence and TX app/tool" if a.continue_tx else "Checking accepted app files and installed tools")
