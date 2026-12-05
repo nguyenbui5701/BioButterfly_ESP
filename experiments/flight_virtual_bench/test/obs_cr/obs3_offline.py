@@ -229,6 +229,11 @@ def guarded_main(mode,core,args):
                     need(p.get_package(n) is not None,'required installed role dependency missing '+n);p.pm.install(p.get_package_spec(n))
             print('OBS3_INSTALLED_RESOLUTION_PASS='+role,flush=True)
         need(Path(get_core_package_dir('tool-scons',auto_install=False) or '.').resolve()==scons.parent,'installed SCons resolution');rc=0
+    elif mode=='fcf-v1-build':
+        from platformio.__main__ import main
+        need(len(args)==4 and args[:3]==['run','-v','-e'] and args[3] in ('fcl_tx','fcl_rx'),'unsupported FCF build CLI')
+        need(hexid(os.environ.get('FCF_V1_BUILD_HEAD'),40) and Path(os.environ.get('FCF_V1_BUILD_RECEIPT','')).is_file(),'FCF build lease missing')
+        rc=main(['platformio',*args])
     else:
         from platformio.__main__ import main
         need((len(args)==4 and args[:3]==['run','-v','-e'] or len(args)==4 and args[:3]==['pkg','list','-e']) and args[3]=='fcl_rx','unsupported guarded CLI (RX1 only)')

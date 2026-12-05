@@ -43,21 +43,29 @@ bool Rx::fault(uint32_t now){if(!service(now,ServiceKind::fault))return false;he
 void Rx::transport_fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.transport_fault=true;kernel_.tick(now,health_);serviced(now);}
 bool Rx::restore_mock(uint32_t now){if(!service(now,ServiceKind::restore))return false;health_.external_fault=false;kernel_.tick(now,health_);serviced(now);return true;}
 bool Rx::clear(uint32_t now){if(!service(now,ServiceKind::clear))return false;const bool ok=kernel_.clear_fault(now,health_);serviced(now);return ok;}
-void Rx::expire(uint32_t now){if((phase_==Phase::hello&&elapsed(now,phase_since_,admission_ms))||(phase_==Phase::confirm&&elapsed(now,phase_since_,handshake_ms))||(phase_==Phase::ready&&!first_&&elapsed(now,phase_since_,handshake_ms)))end(now);}
+void Rx::expire(uint32_t now){
+    const auto f=kernel_.state();
+    // Ordinary operational loss is retired only AFTER actual kernel service
+    // has produced safe output. Never automatically retire a fault latch.
+    if(operational_&&f.mode==fc::Mode::FAULT_LATCHED)return;
+    const bool stale_safe=operational_&&phase_==Phase::ready&&first_&&f.age_ms>=state_ms&&
+        f.mode!=fc::Mode::ACTIVE&&f.mode!=fc::Mode::ARMED_IDLE&&!f.virtual_enable&&!f.effective_throttle&&!f.effective_steer;
+    if(stale_safe||(phase_==Phase::hello&&elapsed(now,phase_since_,admission_ms))||(phase_==Phase::confirm&&elapsed(now,phase_since_,handshake_ms))||(phase_==Phase::ready&&!first_&&elapsed(now,phase_since_,handshake_ms)))end(now);
+}
 void Rx::clock(uint32_t now){if(tick_set_){uint32_t d=now-last_tick_;max_tick_=std::max(max_tick_,d);if(d>tick_ms)health_.transport_fault=true;}tick_set_=true;last_tick_=now;if(!service(now,ServiceKind::tick))return;kernel_.tick(now,health_);serviced(now);}
 bool Rx::reply(Kind k,Response& response){auto p=make(k,tn_,rn_,sid_,k==Kind::READY?kernel_.state().generation:0);response.present=seal(p,Role::RX,rx_,tx_,key_,response.wire);return response.present;}
 bool Rx::challenge(const Packet& p,uint32_t now,Response& response){
     if(used_==history_max||seen(tx_history_,used_,p.tx))return false;
-    Nonce n{};uint8_t raw[4]{};if(!draw(entropy_,n)||seen(rx_history_,used_,n)||!entropy_.fill(entropy_.ctx,raw,4)){end(now);return false;}
-    const auto sid=uint32_t(get(raw,4));if(!sid||seen(sid_history_,used_,sid)){end(now);return false;}
-    tn_=p.tx;rn_=n;sid_=sid;tx_history_[used_]=tn_;rx_history_[used_]=rn_;sid_history_[used_++]=sid_;phase_=Phase::confirm;phase_since_=now;if(!reply(Kind::CHALLENGE,response)){end(now);return false;}return true;
+    Nonce n{};uint8_t raw[4]{};if(!draw(entropy_,n)||seen(rx_history_,used_,n)||!entropy_.fill(entropy_.ctx,raw,4)){if(operational_)fault(now);else end(now);return false;}
+    const auto sid=uint32_t(get(raw,4));if(!sid||seen(sid_history_,used_,sid)){if(operational_)fault(now);else end(now);return false;}
+    tn_=p.tx;rn_=n;sid_=sid;tx_history_[used_]=tn_;rx_history_[used_]=rn_;sid_history_[used_++]=sid_;phase_=Phase::confirm;phase_since_=now;if(!reply(Kind::CHALLENGE,response)){if(operational_)fault(now);else end(now);return false;}return true;
 }
 bool Rx::confirm(const Packet& p,uint32_t now,Response& response){
     if(!current(p))return false;
     if(epoch_==UINT64_MAX){end(now);return false;}
     if(!service(now,ServiceKind::provision))return false;
     if(!kernel_.provision(++epoch_,sid_,tx_,now,health_)){serviced(now);end(now);return false;}
-    phase_=Phase::ready;phase_since_=now;first_=false;state_seq_=0;serviced(now);if(!reply(Kind::READY,response)){end(now);return false;}return true;
+    phase_=Phase::ready;phase_since_=now;first_=false;state_seq_=0;serviced(now);if(!reply(Kind::READY,response)){if(operational_)fault(now);else end(now);return false;}return true;
 }
 void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow,BatchReport& result){
     result.response=Response{};result.count=0;result.stop=false;result.stop_latency=0;result.stop_safe_ms=0;result.stop_wire=Wire{};clock(now);
@@ -160,7 +168,16 @@ bool Tx::fresh(uint32_t now) const{
     const auto age=uint32_t(now-last_state_ms_);
     return phase_==Phase::ready&&has_state_&&age<state_ms&&((latest_.mode!=2&&latest_.mode!=3)||(latest_.age<450&&age<450-latest_.age));
 }
-void Tx::tick(uint32_t now){if((phase_==Phase::hello||phase_==Phase::confirm)&&elapsed(now,phase_since_,handshake_ms))end();if(!fresh(now))neutral_required_=true;}
+void Tx::tick(uint32_t now){
+    if((phase_==Phase::hello||phase_==Phase::confirm)&&elapsed(now,phase_since_,handshake_ms))end();
+    if(!fresh(now)){
+        neutral_required_=true;
+        // Allow the initial STATE window after READY; no ordinary CONTROL
+        // until authenticated fresh STATE. No history or epoch is cleared.
+        if(operational_&&phase_==Phase::ready&&
+           (has_state_||elapsed(now,phase_since_,state_ms)))end();
+    }
+}
 bool Tx::receive(uint32_t now,uint32_t arrival,const uint8_t* b,std::size_t n,const Mac& source,Response& response){
     response=Response{};tick(now);Packet p;
     if(!open(b,n,Role::RX,source,rx_,tx_,key_,p)){auth_.failed();return false;}
@@ -171,7 +188,7 @@ bool Tx::receive(uint32_t now,uint32_t arrival,const uint8_t* b,std::size_t n,co
     if(phase_==Phase::closed)return reject(Decision::closed);
     if((phase_==Phase::hello||phase_==Phase::confirm)&&!phase_window(now,arrival,phase_since_,handshake_ms))return reject(Decision::window);
     if(phase_==Phase::hello&&p.kind==Kind::CHALLENGE&&p.tx==tn_&&rx_used_<history_max&&!seen(rx_history_,rx_used_,p.rx)){
-        rn_=p.rx;rx_history_[rx_used_++]=rn_;sid_=session_of(p);phase_=Phase::confirm;phase_since_=now;response.present=reply(Kind::CONFIRM,response.wire);if(!response.present)end();
+        rn_=p.rx;rx_history_[rx_used_++]=rn_;sid_=session_of(p);phase_=Phase::confirm;phase_since_=now;response.present=reply(Kind::CONFIRM,response.wire);if(!response.present){if(operational_)internal_fault_=true;end();}
         record(response.present?Decision::accepted:Decision::kernel);return response.present;
     }
     if(phase_==Phase::confirm&&p.kind==Kind::READY&&current(p)){phase_=Phase::ready;generation_=p.generation;phase_since_=now;record(Decision::accepted);return true;}
@@ -192,12 +209,13 @@ bool Tx::control(uint32_t now,const gp::Frame& actual,Wire& w){
     if(!stop&&(!fresh(now)||(neutral_required_&&!neutral(actual))))return false;
     if(seq_==UINT32_MAX){end();return false;}
     gp::Frame f=actual;f.session=sid_;f.seq=seq_+1;fc::Input checked;if(!fc::map_input(f,now,checked))return false;
-    Packet p=make(Kind::CONTROL,tn_,rn_,sid_,generation_);p.seq=f.seq;gp::Wire bytes{};gp::encode(f,bytes);std::copy(bytes,bytes+28,p.body.begin());if(!seal(p,Role::TX,tx_,rx_,key_,w))return false;
+    Packet p=make(Kind::CONTROL,tn_,rn_,sid_,generation_);p.seq=f.seq;gp::Wire bytes{};gp::encode(f,bytes);std::copy(bytes,bytes+28,p.body.begin());if(!seal(p,Role::TX,tx_,rx_,key_,w)){if(operational_)internal_fault_=true;return false;}
     seq_=f.seq;if(!stop&&neutral(actual))neutral_required_=false;return true;
 }
 bool Tx::monitor(uint32_t now,State& s) const{s=State{};if(!fresh(now))return false;s=latest_;if(s.last_seq){const uint64_t age=uint64_t(s.age)+uint32_t(now-last_state_ms_);s.age=uint32_t(std::min<uint64_t>(age,UINT32_MAX));}return true;}
 bool Slots::due(uint32_t now){if(!started||uint32_t(now-next)>=half)return false;uint32_t count=uint32_t(now-next)/50+1;scheduled+=count;skipped+=count-1;next+=count*50;return true;}
 bool SendGate::start(uint32_t now){if(busy||fault)return false;busy=true;since=now;return true;}
 bool SendGate::complete(bool ok){if(!busy||!ok){fault=true;busy=false;return false;}busy=false;return true;}
+bool SendGate::delivery_lost(){if(!busy||fault){fault=true;return false;}busy=false;return true;}
 bool SendGate::tick(uint32_t now){if(busy&&elapsed(now,since,500))fault=true;return !fault;}
 }

@@ -12,6 +12,8 @@ struct LogQueue {
     unsigned head=0,count=0,offset=0,high=0;
     uint64_t lost=0,zero=0,partial=0,deferred=0;
     bool fault=false;
+    bool strict=true,enabled=true;
+    uint64_t observer_dropped=0;
     bool reserve(unsigned n,unsigned keep){
         if(!n||n>capacity||keep>capacity-n){loss();return false;}
         if(n+keep>capacity-count){bump(deferred);return false;}
@@ -29,6 +31,7 @@ struct LogQueue {
         group_=0;group_failed_=false;return ok;
     }
     bool add(const char* format,...){
+        if(!strict&&(!enabled||count==capacity)&&!group_){if(observer_dropped!=UINT64_MAX)++observer_dropped;return true;}
         if(count==capacity||(group_&&count-checkpoint_>=group_)){loss();return false;}
         const unsigned i=(head+count)%capacity;
         va_list args;va_start(args,format);int n=vsnprintf(data[i],width,format,args);va_end(args);

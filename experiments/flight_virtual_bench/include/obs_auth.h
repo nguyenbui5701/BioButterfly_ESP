@@ -16,6 +16,7 @@ struct AuthDiagnostics {
     uint64_t examined=0, auth_valid=0, open_failed=0, unexamined=0, drop=0;
     std::array<std::array<uint64_t,outcomes>,7> counts{};
     bool saturated=false;
+    bool witness_enabled=true; // strict capture default; operational counters still conserved
     using Clock=uint32_t (*)(void*);
     bool set_clock(Clock fn,void* ctx){if(clock_||!fn)return false;clock_=fn;ctx_=ctx;return true;}
     void add_unexamined(std::size_t n){add(unexamined,n);}
@@ -24,7 +25,7 @@ struct AuthDiagnostics {
         const auto d=static_cast<std::size_t>(why);
         if(kind<1||kind>6||d>=outcomes){saturated=true;return;}
         add(examined,1);add(auth_valid,1);add(counts[kind][d],1);
-        if((kind==5||kind==6)&&(why==Decision::closed||why==Decision::nonce||why==Decision::session)){
+        if(witness_enabled&&(kind==5||kind==6)&&(why==Decision::closed||why==Decision::nonce||why==Decision::session)){
             if(!prefix||size_==capacity){add(drop,1);return;}
             auto& w=records_[(head_+size_)%capacity];w.event=auth_valid;w.arrival=arrival;w.decision_ms=clock_?clock_(ctx_):now;w.phase=phase;w.kind=kind;w.reason=why;
             for(std::size_t i=0;i<w.prefix.size();++i)w.prefix[i]=prefix[i];

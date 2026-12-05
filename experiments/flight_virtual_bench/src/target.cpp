@@ -5,6 +5,11 @@
 #include <esp_system.h>
 #include <esp_idf_version.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+#include <atomic>
+#include "fcf_policy.h"
+#include "fcf_output.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdarg>
@@ -26,6 +31,7 @@
 #if defined(FCL_TX)
 #include "gp_board.h"
 #include "gp_input.h"
+#include <nvs.h>
 #endif
 using namespace fcl;
 namespace {
@@ -39,6 +45,9 @@ const Mac& self=tx_addr;const Mac& other=rx_addr;const char* role="TX";
 const Mac& self=rx_addr;const Mac& other=tx_addr;const char* role="RX";
 #endif
 bool radio_ready=false,halted=false,paused=false;
+bool operational=true,capture_pending=false;
+fcf::Retry reconnect;
+Phase previous_phase=Phase::closed;
 struct Lock {portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;void lock(){portENTER_CRITICAL(&mux);}void unlock(){portEXIT_CRITICAL(&mux);}} lock;
 Inbox<Lock> inbox(lock);
 struct Completion {bool present=false,ok=false,overflow=false;uint32_t ms=0;Mac peer{};} completion;
@@ -58,7 +67,7 @@ bool rng(void*,uint8_t* b,std::size_t n){if(!radio_ready||!channel_ok())return f
 #if defined(FCL_TX)
 Tx endpoint(tx_addr,rx_addr,appkey(),{rng,nullptr});gp::Calibration calibration[4];gp::Debounce buttons[6];bool calibrated=false,collecting=false,buttons_valid=false;uint16_t raw[4]{};uint32_t last_buttons=0,last_sample=0;gp::Frame latest{};
 #else
-Rx endpoint(tx_addr,rx_addr,appkey(),{rng,nullptr});gp::Frame last_input{};uint32_t last_input_ms=0;bool last_input_valid=false;bool priority=false;bool stale_deadline_fault=false;
+Rx endpoint(tx_addr,rx_addr,appkey(),{rng,nullptr});gp::Frame last_input{};uint32_t last_input_ms=0;uint64_t last_input_generation=0;bool last_input_valid=false;bool priority=false;bool stale_deadline_fault=false;
 #endif
 Response pending;
 uint64_t obs_boot=0;
@@ -66,6 +75,12 @@ EmissionTrace emission;
 uint32_t obs_millis(void*){return millis();}
 #if defined(FCL_RX)
 uint64_t obs_local_id=0;
+struct VcoLine {uint16_t len=0;char bytes[320]{};};
+QueueHandle_t vco_queue=nullptr;
+std::atomic<bool> vco_enabled{true},vco_busy{false};
+std::atomic<uint32_t> vco_drops{0};
+uint32_t vco_last=0;uint64_t vco_sample=0;
+fcf::ControlOutput control_output;
 #endif
 #if defined(FCL_RX)
 uint32_t service_micros(void*){return micros();}
@@ -79,6 +94,51 @@ void local_row(const char* event,const State& s,uint64_t gen,uint32_t now,Phase 
     logs.add("FC_OBS_LOCAL boot=%016llx id=%llu event=%s ms=%lu phase=%u session=%08lX generation=%llu last_seq=%lu age=%lu mode=%u reason=%u enable=%u flags=%u requested=%u,%d effective=%u,%d\n",(unsigned long long)obs_boot,(unsigned long long)++obs_local_id,event,(unsigned long)now,unsigned(phase),(unsigned long)s.session,(unsigned long long)gen,(unsigned long)s.last_seq,(unsigned long)s.age,unsigned(s.mode),unsigned(s.reason),unsigned(s.enable),unsigned(s.flags),unsigned(s.requested_throttle),int(s.requested_steer),unsigned(s.effective_throttle),int(s.effective_steer));
 }
 void local_snapshot(const char* event){auto f=endpoint.state();local_row(event,endpoint.snapshot(),f.generation,millis(),endpoint.phase());}
+void observer_drop(){auto n=vco_drops.load();while(n!=UINT32_MAX&&!vco_drops.compare_exchange_weak(n,n+1)){};}
+void vco_writer(void*){
+    VcoLine item;
+    for(;;){
+        if(xQueueReceive(vco_queue,&item,portMAX_DELAY)!=pdTRUE)continue;
+        vco_busy.store(true);
+        if(vco_enabled.load()){
+            unsigned off=0;
+            while(off<item.len&&vco_enabled.load()){
+                const unsigned n=std::min<unsigned>(64,item.len-off);
+                // Never wait in the owner/kernel loop. Only this low-priority
+                // observer task touches RX serial TX in operational mode.
+                if(Serial.availableForWrite()<int(n))break;
+                auto sent_now=Serial.write(reinterpret_cast<const uint8_t*>(item.bytes+off),n);
+                if(sent_now>n)break;
+                off+=unsigned(sent_now);
+                if(sent_now<n)break;
+            }
+            if(off!=item.len)observer_drop();
+        }
+        vco_busy.store(false);
+    }
+}
+void update_control_output(uint32_t now){
+    if(vco_sample==UINT64_MAX)return;
+    control_output=fcf::output(obs_boot,++vco_sample,now,endpoint.phase(),endpoint.snapshot(),endpoint.state().generation,last_input,last_input_generation,last_input_valid,halted,endpoint.history_exhausted(),radio_ready&&!halted);
+}
+void publish_vco(uint32_t now){
+    if(!vco_queue||!vco_enabled.load()||!control_output.boot||uint32_t(now-vco_last)<100||!control_output.sample)return;
+    vco_last=now;const auto& f=control_output;const auto& st=f.state;
+    const bool bad=f.fault,valid=f.input_valid;
+    VcoLine item;item.bytes[0]='\n';
+    const int n=snprintf(item.bytes+1,sizeof(item.bytes)-1,
+        "VCO1,%016llx,%s,%llu,%lu,%u,%lu,%llu,%lu,%lu,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%d,%u,%d,%u,%u,%u,%lu,%u",
+        (unsigned long long)f.boot,FC_BUILD_SHA,(unsigned long long)f.sample,(unsigned long)f.ms,unsigned(f.phase),
+        (unsigned long)st.session,(unsigned long long)f.generation,(unsigned long)st.last_seq,(unsigned long)st.age,unsigned(st.mode),unsigned(st.reason),unsigned(st.flags),unsigned(valid),
+        valid?int(f.input.axes[0]):0,valid?int(f.input.axes[1]):0,valid?int(f.input.axes[2]):0,valid?int(f.input.axes[3]):0,valid?unsigned(f.input.buttons):0,
+        unsigned(st.requested_throttle),int(st.requested_steer),unsigned(st.effective_throttle),int(st.effective_steer),unsigned(st.enable),unsigned(bad),unsigned(f.history_exhausted),(unsigned long)vco_drops.load(),unsigned(f.radio));
+    if(n<=0||n+12>int(sizeof(item.bytes))){observer_drop();return;}
+    const auto crc=fcf::crc32(reinterpret_cast<const uint8_t*>(item.bytes+1),unsigned(n));
+    const int suffix=snprintf(item.bytes+1+n,sizeof(item.bytes)-1-unsigned(n),",%08lx\n",(unsigned long)crc);
+    if(suffix!=10){observer_drop();return;}item.len=uint16_t(1+n+suffix);
+    if(uxQueueMessagesWaiting(vco_queue))observer_drop();
+    if(xQueueOverwrite(vco_queue,&item)!=pdPASS)observer_drop();
+}
 #endif
 void obs_status(){
     auto& a=endpoint.diagnostics();
@@ -118,6 +178,23 @@ void info(){logs.add("ROLE=%s FC_LINK_V1 ready=%u build=%s sdk=%s channel_ok=%u 
 void state_log(const char* label,const State& s,bool known,uint64_t gen,uint32_t now){logs.add("%s ms=%lu known=%u session=%08lX generation=%llu last_seq=%lu age=%lu mode=%u reason=%u enable=%u flags=%u requested=%u,%d effective=%u,%d\n",label,(unsigned long)now,unsigned(known),(unsigned long)s.session,(unsigned long long)gen,(unsigned long)s.last_seq,(unsigned long)s.age,unsigned(s.mode),unsigned(s.reason),unsigned(s.enable),unsigned(s.flags),unsigned(s.requested_throttle),int(s.requested_steer),unsigned(s.effective_throttle),int(s.effective_steer));}
 #if defined(FCL_TX)
 bool fresh_sample(gp::Frame& f,uint32_t now){f=gp::Frame{};f.kind=gp::Kind::input;f.axis_count=4;f.button_count=6;uint16_t bits=0;bool ok=calibrated&&gp_board::read_raw(raw)&&gp_board::read_pressed(bits);for(unsigned i=0;i<6;++i){buttons[i].sample((bits&(1u<<i))!=0,now);ok=buttons[i].valid()&&ok;if(buttons[i].pressed())f.buttons|=uint16_t(1u<<i);}for(unsigned i=0;i<4;++i)ok=calibration[i].normalize(raw[i],gp_board::axis_invert[i],f.axes[i])&&ok;if(!ok){f=gp::Frame{};return false;}f.flags=3;return true;}
+fcf::Neutral neutral_gate;
+const char* cal_problem="not_loaded";
+bool cal_load(){
+    nvs_handle_t h;auto e=nvs_open("fcf_cal",NVS_READONLY,&h);
+    if(e!=ESP_OK){cal_problem=e==ESP_ERR_NVS_NOT_FOUND?"missing":"storage";return false;}
+    fcf::CalRecord b{};size_t n=b.size();e=nvs_get_blob(h,"record",b.data(),&n);nvs_close(h);
+    if(e!=ESP_OK){cal_problem=e==ESP_ERR_NVS_NOT_FOUND?"missing":"storage_or_length";return false;}
+    if(n!=b.size()||!fcf::decode(b,calibration)){cal_problem="schema_crc_mapping_range";return false;}
+    cal_problem="none";return true;
+}
+bool cal_save(){
+    fcf::CalRecord b{},check{};if(!fcf::encode(calibration,b))return false;
+    nvs_handle_t h;if(nvs_open("fcf_cal",NVS_READWRITE,&h)!=ESP_OK)return false;
+    bool ok=nvs_set_blob(h,"record",b.data(),b.size())==ESP_OK&&nvs_commit(h)==ESP_OK;
+    size_t n=check.size();ok=ok&&nvs_get_blob(h,"record",check.data(),&n)==ESP_OK&&n==b.size()&&check==b;
+    nvs_close(h);return ok;
+}
 void input_poll(uint32_t now){if(uint32_t(now-last_buttons)>=5){last_buttons=now;uint16_t bits=0;buttons_valid=gp_board::read_pressed(bits);if(buttons_valid)for(unsigned i=0;i<6;++i)buttons[i].sample((bits&(1u<<i))!=0,now);}if(collecting&&uint32_t(now-last_sample)>=50){last_sample=now;if(!gp_board::read_raw(raw)){collecting=false;calibrated=false;fault("cal_read");return;}for(unsigned i=0;i<4;++i)if(!calibration[i].observe(raw[i])){collecting=false;calibrated=false;fault("cal_range");return;}}}
 void tx_slot(uint32_t now){if(endpoint.phase()!=Phase::ready)return;auto before=slots.scheduled;if(!slots.due(now))return;auto n=uint32_t(slots.scheduled-before);if(n>1){trace.add(before+1,n-1,now,'K');skipped+=n-1;}gp::Frame f{};bool ok=fresh_sample(f,now);latest=f;Wire w{};char outcome='K';if(paused){outcome='P';++pause_count;}else if(!ok){outcome='I';++invalid;}else if(!gate.busy&&!pending.present&&endpoint.control(now,f,w)){outcome=send_wire(w,now)?'S':'E';}if(outcome!='S')++skipped;trace.add(slots.scheduled,1,now,outcome,outcome=='S'?&w:nullptr);}
 #endif
@@ -176,6 +253,29 @@ void service_boundary(){
     else finish_end(capture_window.last.ms);
 }
 void command(const char* s,uint32_t now){
+    // Explicit, one-way maintenance selection while unbound. The original
+    // strict capture path is not the default operational prerequisite.
+    if(operational&&!std::strcmp(s,"capture mode")){
+        if(halted||gate.busy||pending.present||logs.fault||logs.count||status_pending)return;
+#if defined(FCL_TX)
+        if(endpoint.phase()!=Phase::closed||collecting)return;
+#else
+        if((endpoint.phase()!=Phase::closed&&endpoint.phase()!=Phase::hello)||endpoint.state().session||endpoint.state().virtual_enable||endpoint.state().mode==fc::Mode::FAULT_LATCHED)return;
+        if(endpoint.phase()==Phase::hello&&!endpoint.end(now)){fault("capture_mode_end");return;}
+        inbox.publish(endpoint.stamp());vco_enabled.store(false);
+#endif
+        operational=false;capture_pending=true;return;
+    }
+    if(capture_pending)return;
+    if(operational){
+#if defined(FCL_TX)
+        if(std::strcmp(s,"cal center")&&std::strcmp(s,"cal finish")&&std::strcmp(s,"info")&&std::strcmp(s,"status"))return;
+#else
+        // Viewer has no command path. No RX host command may change
+        // operational authority, including end, begin, or fault clear.
+        return;
+#endif
+    }
     if(boundary_command!=BoundaryCommand::none){fault("boundary_command_overlap");return;}
     if(!std::strcmp(s,"info")){info();return;}
     if(!std::strcmp(s,"status")){if(status_pending){logs.add("FC_COMMAND_BLOCKED\n");return;}status_pending=true;return;}
@@ -183,7 +283,7 @@ void command(const char* s,uint32_t now){
     if(!std::strcmp(s,"dump")&&endpoint.phase()==Phase::closed&&!gate.busy){trace.dump();return;}if(halted||!radio_ready||trace.dumping){logs.add("FC_COMMAND_BLOCKED\n");return;}if(!std::strcmp(s,"obs witness")&&endpoint.phase()==Phase::ready&&emission.start()){logs.add("FC_OBS_WITNESS_START boot=%016llx ms=%lu\n",(unsigned long long)obs_boot,(unsigned long)now);return;}if(!std::strcmp(s,"obs witness end")&&endpoint.phase()==Phase::ready&&emission.active){emission.stop();logs.add("FC_OBS_WITNESS_END boot=%016llx ms=%lu\n",(unsigned long long)obs_boot,(unsigned long)now);return;}if(!std::strcmp(s,"capture")&&endpoint.phase()==Phase::ready){if(capture_window.used||capture_window.active){fault("capture_repeated");return;}boundary_command=BoundaryCommand::start;boundary_requested=now;return;}
 #if defined(FCL_TX)
     if(endpoint.phase()==Phase::closed&&!gate.busy&&!std::strcmp(s,"cal center")){uint16_t bits=0;calibrated=false;collecting=gp_board::read_raw(raw)&&gp_board::read_pressed(bits)&&bits==0;for(unsigned i=0;i<4;++i)collecting=(raw[i]>=200&&raw[i]<=3895&&calibration[i].set_center(raw[i]))&&collecting;logs.add("CAL_CENTER ok=%u raw=%u,%u,%u,%u\n",unsigned(collecting),raw[0],raw[1],raw[2],raw[3]);return;}
-    if(endpoint.phase()==Phase::closed&&collecting&&!std::strcmp(s,"cal finish")){collecting=false;calibrated=true;for(unsigned i=0;i<4;++i){calibrated=calibration[i].finish()&&calibrated;logs.add("CAL axis=%u low=%u center=%u high=%u complete=%u\n",i,calibration[i].low,calibration[i].center,calibration[i].high,unsigned(calibration[i].complete));}gp::Frame f{};calibrated=fresh_sample(f,now)&&!f.buttons&&f.axes[0]==0&&f.axes[1]==0&&f.axes[2]==0&&f.axes[3]==0;logs.add("CAL_RESULT ok=%u\n",unsigned(calibrated));return;}
+    if(endpoint.phase()==Phase::closed&&!gate.busy&&collecting&&!std::strcmp(s,"cal finish")){collecting=false;calibrated=true;for(unsigned i=0;i<4;++i){calibrated=calibration[i].finish()&&calibrated;logs.add("CAL axis=%u low=%u center=%u high=%u complete=%u\n",i,calibration[i].low,calibration[i].center,calibration[i].high,unsigned(calibration[i].complete));}gp::Frame f{};calibrated=fresh_sample(f,now)&&!f.buttons&&f.axes[0]==0&&f.axes[1]==0&&f.axes[2]==0&&f.axes[3]==0;if(calibrated&&operational){calibrated=cal_save();/* Explicit unbound NVS maintenance; no active scheduler interval. */loop_set=false;}neutral_gate.clear();logs.add("CAL_RESULT ok=%u\n",unsigned(calibrated));return;}
     if(!std::strcmp(s,"begin")&&!gate.busy){Wire w{};if(endpoint.begin(now,calibrated,w)){Response r;r.present=true;r.wire=w;queue_response(r);logs.add("FC_BEGIN role=TX\n");return;}}
     if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"pause")){paused=true;logs.add("FC_PAUSE ms=%lu\n",(unsigned long)now);return;}if(endpoint.phase()==Phase::ready&&!std::strcmp(s,"resume")){paused=false;logs.add("FC_RESUME ms=%lu\n",(unsigned long)now);return;}
 #else
@@ -198,16 +298,25 @@ std::array<Queued,queue_max> batch;
 BatchReport report;
 void rx_transition(void*,const fc::FC_STATE_V1& before,const fc::FC_STATE_V1& after,uint32_t now,uint32_t safe){if(before.generation!=after.generation||before.mode!=after.mode||before.reason!=after.reason){priority=true;last_input_valid=false;local_row("transition",endpoint.snapshot(),after.generation,safe,endpoint.phase());logs.add("FC_TRANSITION ms=%lu safe_ms=%lu session=%08lX gen=%llu mode=%u reason=%u last_seq=%lu age=%lu\n",(unsigned long)now,(unsigned long)safe,(unsigned long)after.session,(unsigned long long)after.generation,unsigned(after.mode),unsigned(after.reason),(unsigned long)after.last_seq,(unsigned long)after.age_ms);}if(before.mode!=fc::Mode::FAILSAFE_STOP&&after.mode==fc::Mode::FAILSAFE_STOP&&after.reason==fc::Reason::timeout){auto age=uint32_t(after.age_ms+uint32_t(safe-now));logs.add("FC_STALE last_valid=%lu safe_ms=%lu age=%lu\n",(unsigned long)(now-after.age_ms),(unsigned long)safe,(unsigned long)age);if(age>500)stale_deadline_fault=true;}}
 void check_rx_terminal(){if(endpoint.service_clock().terminal)fault("kernel_deadline_us");if(stale_deadline_fault)fault("stale_deadline");}
-void rx_tick(){auto start=millis();if(halted)endpoint.transport_fault(start);else endpoint.step_into(start,nullptr,0,false,report);inbox.publish(endpoint.stamp());check_rx_terminal();}
+void rx_tick(){auto start=millis();if(halted)endpoint.transport_fault(start);else endpoint.step_into(start,nullptr,0,false,report);inbox.publish(endpoint.stamp());check_rx_terminal();update_control_output(millis());}
 #endif
 }
 void setup(){Serial.begin(115200);
+    endpoint.operational(true);logs.strict=false;
+#if defined(FCL_RX)
+    logs.enabled=false;
+    Serial.setTxTimeoutMs(1);
+    vco_queue=xQueueCreate(1,sizeof(VcoLine));
+    if(vco_queue&&xTaskCreate(vco_writer,"vco",3072,nullptr,0,nullptr)!=pdPASS){vQueueDelete(vco_queue);vco_queue=nullptr;}
+#endif
 #if defined(FCL_RX)
     const auto boot_state=endpoint.snapshot();const auto boot_gen=endpoint.state().generation;const auto boot_ms=millis();
 #endif
     radio_ready=init_radio();
 #if defined(FCL_TX)
     radio_ready=radio_ready&&gp_board::init();
+    if(radio_ready)calibrated=cal_load();
+    logs.add("FCF_CAL state=%s reason=%s\n",calibrated?"CAL_VALID":"CAL_REQUIRED",cal_problem);
 #else
     inbox.publish(endpoint.stamp());
 #endif
@@ -226,17 +335,31 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
 #if defined(FCL_RX)
     rx_tick();
 #endif
-    auto c=take_completion();if(c.overflow||(c.present&&(!gate.busy||c.peer!=other||uint32_t(c.ms-gate.since)>=500||!gate.complete(c.ok))))fault("callback");else if(c.present){++mac_ok;emission.complete(c.ms);}if(!gate.tick(now))fault("callback_timeout");
+    auto c=take_completion();
+    if(c.overflow||(c.present&&(!gate.busy||c.peer!=other||uint32_t(c.ms-gate.since)>=500)))fault("callback");
+    else if(c.present){
+        if(c.ok){if(!gate.complete(true))fault("callback");else{++mac_ok;emission.complete(c.ms);}}
+        else if(!operational||!gate.delivery_lost())fault("callback");
+        else{
+#if defined(FCL_TX)
+            endpoint.end();pending=Response{};latest=gp::Frame{};neutral_gate.clear();reconnect.failed(now);previous_phase=Phase::closed;
+#endif
+            // RX retains its binding until independent watchdog service has
+            // actually reached safe output; a failed delivery is not ARM.
+        }
+    }
+    if(!gate.tick(now))fault("callback_timeout");
     if(radio_ready&&!channel_ok())fault("channel");bool overflow=false;auto n=inbox.drain(batch,overflow);now=millis();
 #if defined(FCL_TX)
     if(overflow)fault("queue_overflow");endpoint.tick(now);auto was=endpoint.phase();for(std::size_t j=0;j<n;++j){if(halted){endpoint.diagnostics().add_unexamined(n-j);break;}Response r;const auto generation_before=endpoint.generation();if(endpoint.receive(now,batch[j].ms,batch[j].wire.data(),batch[j].length,batch[j].source,r)){if(!observe_tx_generation(logs,obs_boot,now,generation_before,endpoint,batch[j].wire))fault("generation_evidence");if(!halted)queue_response(r);}}if(was!=Phase::ready&&endpoint.phase()==Phase::ready){if(!capture_window.binding())fault("capture_binding");slots=Slots{};slots.start(now);paused=false;}
+    if(endpoint.internal_fault())fault("tx_internal_crypto");
     if(!halted)input_poll(now);
 #else
     auto phase_before=endpoint.phase();if(halted){endpoint.diagnostics().add_unexamined(n);report.count=0;report.stop=false;report.response=Response{};}else endpoint.step_into(now,batch.data(),n,overflow,report);auto& result=report;inbox.publish(endpoint.stamp());check_rx_terminal();if(!halted)queue_response(result.response);
     if(phase_before!=endpoint.phase()){if(endpoint.phase()==Phase::ready){if(!capture_window.binding())fault("capture_binding");slots=Slots{};slots.start(now);priority=true;local_snapshot("ready");}else if(endpoint.phase()==Phase::confirm)local_snapshot("pre_ready");}
     if(result.stop){const uint32_t safe=result.stop_safe_ms;auto latency=uint32_t(safe-(now-result.stop_latency));trace.add(get(result.stop_wire.data()+44,4),1,now-result.stop_latency,'B',&result.stop_wire);logs.add("FC_STOP rx_ms=%lu safe_ms=%lu latency=%lu\n",(unsigned long)(now-result.stop_latency),(unsigned long)safe,(unsigned long)latency);if(latency>50)fault("stop_deadline");}
-    for(std::size_t j=0;j<result.count;++j){const auto& a=result.accepted[j];trace.add(a.seq,1,a.ms,'R',&a.wire);last_input=a.frame;last_input_ms=a.ms;last_input_valid=!halted;}
-    if(overflow)fault("queue_overflow");
+    for(std::size_t j=0;j<result.count;++j){const auto& a=result.accepted[j];trace.add(a.seq,1,a.ms,'R',&a.wire);last_input=a.frame;last_input_ms=a.ms;last_input_generation=a.generation;last_input_valid=!halted;}
+    if(overflow)fault("queue_overflow");update_control_output(millis());
 #endif
     if(n||overflow){std::size_t remaining=0;const auto ingress=inbox.ingress(remaining);if(!ingress.accounted(endpoint.diagnostics(),remaining)||ingress.dropped)fault("ingress_accounting");}
     now=millis();char cmd[48]{};if(line(cmd)){
@@ -245,13 +368,52 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
 #else
     command(cmd,now);
 #endif
-    }service_boundary();now=millis();if(logs.fault)fault("trace_or_log_overflow");if(!halted&&pending.present&&!gate.busy){auto w=pending.wire;pending=Response{};if(!endpoint.handshake_send_allowed(millis(),Kind(w[3])))fault("handshake_send_expired");else send_wire(w,millis());}
+    }
+    if(capture_pending){
+#if defined(FCL_RX)
+        if(!vco_busy.load()){
+#endif
+            endpoint.operational(false);logs.strict=true;logs.enabled=true;capture_pending=false;
+            logs.add("FCF_MODE CAPTURE_ONLY\n");
+#if defined(FCL_RX)
+        }
+#endif
+    }
+    service_boundary();now=millis();
+    if(operational&&!halted){
+#if defined(FCL_TX)
+        if(previous_phase!=Phase::closed&&endpoint.phase()==Phase::closed){pending=Response{};neutral_gate.clear();reconnect.failed(now);}
+        previous_phase=endpoint.phase();
+        State remote;if(endpoint.monitor(now,remote))reconnect.connected();
+        if(endpoint.phase()==Phase::closed&&!gate.busy&&!pending.present&&!collecting&&calibrated&&!endpoint.history_exhausted()){
+            gp::Frame f{};const bool valid=fresh_sample(f,now)&&!f.buttons&&f.axes[0]==0&&f.axes[1]==0&&f.axes[2]==0&&f.axes[3]==0;
+            if(neutral_gate.observe(now,valid)&&reconnect.due(now)){
+                Wire w{};if(!endpoint.begin(now,true,w))fault("autonomous_tx_begin");
+                else{Response r;r.present=true;r.wire=w;queue_response(r);previous_phase=endpoint.phase();neutral_gate.clear();}
+            }
+        }else if(endpoint.phase()!=Phase::closed)neutral_gate.clear();
+        if(endpoint.history_exhausted()&&endpoint.phase()==Phase::closed&&uint32_t(now-last_live)>=1000){last_live=now;logs.add("FCF_LINK HISTORY_EXHAUSTED deliberate_reset_required\n");}
+#else
+        if(previous_phase!=Phase::closed&&endpoint.phase()==Phase::closed){pending=Response{};last_input_valid=false;reconnect.failed(now);}
+        previous_phase=endpoint.phase();
+        if(endpoint.phase()==Phase::ready)reconnect.connected();
+        const auto st=endpoint.state();
+        if(endpoint.phase()==Phase::closed&&!gate.busy&&!pending.present&&!endpoint.history_exhausted()&&st.mode!=fc::Mode::FAULT_LATCHED&&!st.session&&!st.virtual_enable&&!st.effective_throttle&&!st.effective_steer&&reconnect.due(now)){
+            if(!endpoint.begin(now,true))fault("autonomous_rx_begin");
+            else previous_phase=endpoint.phase();
+        }
+        inbox.publish(endpoint.stamp());
+#endif
+    }
+    if(logs.fault)fault("trace_or_log_overflow");
+    if(!halted&&pending.present&&!gate.busy){auto w=pending.wire;pending=Response{};if(!endpoint.handshake_send_allowed(millis(),Kind(w[3]))){if(!(operational&&endpoint.phase()==Phase::closed))fault("handshake_send_expired");}else send_wire(w,millis());}
 #if defined(FCL_TX)
     if(!halted&&boundary_command!=BoundaryCommand::close)tx_slot(now);
+    if(endpoint.internal_fault())fault("tx_internal_crypto");
 #else
-    if(endpoint.phase()==Phase::ready&&!halted&&boundary_command!=BoundaryCommand::close){if(slots.due(now))priority=true;if(priority&&!gate.busy&&!pending.present){Wire w{};bool ok=endpoint.telemetry(now,w);inbox.publish(endpoint.stamp());check_rx_terminal();if(!halted&&ok){priority=false;send_wire(w,millis());}else fault("state_invalid");}}
+    if(endpoint.phase()==Phase::ready&&!halted&&boundary_command!=BoundaryCommand::close){if(slots.due(now))priority=true;if(priority&&!gate.busy&&!pending.present){Wire w{};bool ok=endpoint.telemetry(now,w);inbox.publish(endpoint.stamp());check_rx_terminal();if(!halted&&ok){priority=false;send_wire(w,millis());}else if(!(operational&&endpoint.phase()==Phase::closed))fault("state_invalid");}}
 #endif
-    if(!halted&&endpoint.phase()==Phase::ready&&uint32_t(now-last_live)>=200){
+    if(!operational&&!capture_pending&&!halted&&endpoint.phase()==Phase::ready&&uint32_t(now-last_live)>=200){
 #if defined(FCL_TX)
         constexpr unsigned live_records=2;
 #else
@@ -268,9 +430,14 @@ void loop(){uint32_t now=millis();if(loop_set){auto gap=uint32_t(now-loop_previo
     }
     try_status();
     if(endpoint.diagnostics().drop||endpoint.diagnostics().saturated||emission.overflow)fault("obs_overflow");
-    if(trace.overflow||logs.fault)fault("trace_or_log_overflow");trace.pump();obs_pump();logs.pump(Serial);
+    if(trace.overflow||logs.fault)fault("trace_or_log_overflow");
+    if(!operational&&!capture_pending){trace.pump();obs_pump();logs.pump(Serial);}
+#if defined(FCL_TX)
+    else if(operational)logs.pump(Serial);
+#endif
 #if defined(FCL_RX)
     rx_tick();
+    if(operational)publish_vco(millis());
 #endif
     delay(1);
 }

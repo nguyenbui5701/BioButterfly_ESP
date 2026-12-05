@@ -36,11 +36,13 @@ class Rx {
     using Observer=void (*)(void*,const fc::FC_STATE_V1&,const fc::FC_STATE_V1&,uint32_t,uint32_t);
     Observer observer_=nullptr; ServiceClock::Clock ms_clock_=nullptr; void* observer_ctx_=nullptr;
     Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,state_seq_=0,last_tick_=0,max_tick_=0;
-    uint64_t epoch_=0; bool tick_set_=false,first_=false,bench_=false;
+    uint64_t epoch_=0; bool tick_set_=false,first_=false,bench_=false,operational_=false;
     std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::array<uint32_t,history_max> sid_history_{}; std::size_t used_=0; std::array<Packet,queue_max> work_{}; std::array<bool,queue_max> admitted_{};
     bool current(const Packet&) const; bool reply(Kind,Response&); void expire(uint32_t); void clock(uint32_t); bool challenge(const Packet&,uint32_t,Response&); bool confirm(const Packet&,uint32_t,Response&);
 public:
     Rx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
+    void operational(bool on){operational_=on;auth_.witness_enabled=!on;}
+    bool history_exhausted() const{return used_==history_max;}
     AuthDiagnostics& diagnostics(){return auth_;}
     bool start_service_clock(ServiceClock::Clock fn,void* ctx){return service_.start(fn,ctx);}
     const ServiceClock& service_clock() const{return service_;}
@@ -55,11 +57,14 @@ public:
 };
 class Tx {
     Mac tx_,rx_; Key key_; Entropy entropy_; Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,seq_=0,last_state_seq_=0,last_state_ms_=0; uint64_t generation_=0;
-    AuthDiagnostics auth_{}; State latest_{}; bool has_state_=false,neutral_required_=true;
+    AuthDiagnostics auth_{}; State latest_{}; bool has_state_=false,neutral_required_=true,operational_=false,internal_fault_=false;
     std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::size_t tx_used_=0,rx_used_=0;
     bool reply(Kind,Wire&); bool current(const Packet&) const; bool fresh(uint32_t) const;
 public:
     Tx(const Mac& tx,const Mac& rx,const Key& k,Entropy e):tx_(tx),rx_(rx),key_(k),entropy_(e){}
+    void operational(bool on){operational_=on;auth_.witness_enabled=!on;}
+    bool history_exhausted() const{return tx_used_==history_max||rx_used_==history_max;}
+    bool internal_fault() const{return internal_fault_;}
     AuthDiagnostics& diagnostics(){return auth_;}
     bool begin(uint32_t now,bool calibrated,Wire&); void end(); void tick(uint32_t now);
     bool receive(uint32_t now,uint32_t arrival,const uint8_t*,std::size_t,const Mac&,Response&);
@@ -70,5 +75,5 @@ public:
 };
 // A fresh slot is never replayed. Missed slots remain in the denominator.
 struct Slots { uint32_t next=0; uint64_t scheduled=0,skipped=0; bool started=false; void start(uint32_t now){next=now;started=true;} bool due(uint32_t now); };
-struct SendGate { bool busy=false,fault=false; uint32_t since=0; bool start(uint32_t now); bool complete(bool ok); bool tick(uint32_t now); };
+struct SendGate { bool busy=false,fault=false; uint32_t since=0; bool start(uint32_t now); bool complete(bool ok); bool delivery_lost(); bool tick(uint32_t now); };
 }
