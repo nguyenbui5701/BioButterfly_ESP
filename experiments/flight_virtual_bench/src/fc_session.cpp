@@ -125,7 +125,8 @@ void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow
                     !safe.virtual_enable&&!safe.effective_throttle&&!safe.effective_steer;
                 // Stale-generation/replayed STOP still dominates, as before,
                 // but never renews the separate session-retention proof.
-                stop_link_.observe(now,events[j].ms,p.seq,before_stop.last_seq,fresh_candidate&&safe_stop,stop_ms);
+                // Use actual safe-completion time, not the pre-service decision time.
+                stop_link_.observe(service_safe_ms_,events[j].ms,p.seq,before_stop.last_seq,fresh_candidate&&safe_stop,stop_ms);
                 result.stop_safe_ms=service_safe_ms_;result.stop=true;result.stop_wire=events[j].wire;result.stop_latency=latency;
             }
             for(std::size_t k=0;k<j;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);

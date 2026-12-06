@@ -46,7 +46,7 @@ def run(args,log,env=None,timeout=600):
     need(p.returncode==0,'COMMAND_EXIT_'+str(p.returncode))
 
 
-def host_tests(log):
+def host_tests(log, r1=False):
     g=shutil.which('g++');need(g is not None,'HOST_GXX_MISSING')
     common=['-std=c++11','-Wall','-Wextra','-Werror','-pedantic','-O0','-g','-Iinclude','-I../gamepad_input/include','-I../flight_command_safety/include']
     with tempfile.TemporaryDirectory(prefix='fcf_v1_') as d:
@@ -54,8 +54,17 @@ def host_tests(log):
         b=Path(d)/('lifecycle.exe' if os.name=='nt' else 'lifecycle')
         run([g,*common,'test/fcf_v1/test_fcf_policy.cpp','../gamepad_input/src/gp_input.cpp','-o',a],log);run([a],log)
         run([g,*common,'-DFCL_HOST','src/fc_link.cpp','src/fc_crypto.cpp','src/fc_session.cpp','../gamepad_input/src/gp_protocol.cpp','../flight_command_safety/src/fc_safety.cpp','test/fcf_v1/test_fcf_lifecycle.cpp','-lcrypto','-pthread','-o',b],log);run([b],log)
+        if r1:
+            stop=Path(d)/('stop_link.exe' if os.name=='nt' else 'stop_link')
+            recovery=Path(d)/('r1_recovery.exe' if os.name=='nt' else 'r1_recovery')
+            run([g,*common,'test/fcf_v1/test_stop_link.cpp','-o',stop],log);run([stop],log)
+            run([g,*common,'-DFCL_HOST','src/fc_link.cpp','src/fc_crypto.cpp','src/fc_session.cpp','../gamepad_input/src/gp_protocol.cpp','../flight_command_safety/src/fc_safety.cpp','test/fcf_v1/test_fcf_r1_recovery.cpp','-lcrypto','-pthread','-o',recovery],log);run([recovery],log)
         env=dict(os.environ,PYTHONPATH=str(ROOT/'viewer'),PYTHONDONTWRITEBYTECODE='1')
         run([sys.executable,'-B','test/fcf_v1/test_view.py'],log,env)
+        if r1:
+            for test in ('viewer/test_virtual_butterfly_v2.py','viewer/test_pwm_preview.py'):
+                run([sys.executable,'-B',test],log,env)
+            with log.open('ab') as f:f.write(b'FCF_R1_FOCUSED_HOST_PASS\n')
     with log.open('ab') as f:f.write(b'FCF_FOCUSED_HOST_PASS\n')
 
 
@@ -110,6 +119,8 @@ def local_inputs(base):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--base',default=r'D:\Vibecode\biobutterfly');p.add_argument('--expected-head',required=True);p.add_argument('--build',action='store_true');p.add_argument('--resume-host-pass',action='store_true');a=p.parse_args()
+    # This source contains R1 firmware changes; never reuse the old V1 host PASS.
+    need(not a.resume_host_pass,'R1_REQUIRES_FRESH_FOCUSED_HOST')
     head=git(REPO,'rev-parse','HEAD');need(head==a.expected_head and not git(REPO,'status','--porcelain','--untracked-files=all'),'FCF_SOURCE_BINDING')
     subprocess.run(['git','-C',str(REPO),'merge-base','--is-ancestor',BASELINE,head],check=True,timeout=30)
     changed=git(REPO,'diff','--name-only',BASELINE,head).splitlines()
@@ -119,8 +130,8 @@ def main():
     log=out/'host.log';report={'head':head,'host':'NOT_RUN','builds':{},'status':'STOP','flash':'NOT_RUN','hardware':'NOT_RUN'}
     stage='HOST'
     try:
-        if a.resume_host_pass:report['retained_host']=retain_host(base,head,log)
-        else:host_tests(log)
+        host_tests(log,r1=True)
+        report['suite']='FCF_V1_R1_FOCUSED'
         report['host']='PASS';report['host_log']=info(log)
         if not a.build:report['status']='HOST_PASS_BUILD_NOT_RUN';return 0
         stage='BUILD_ADMISSION'
