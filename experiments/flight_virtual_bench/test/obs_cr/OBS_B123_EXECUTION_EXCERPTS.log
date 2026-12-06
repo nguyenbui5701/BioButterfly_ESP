@@ -1,0 +1,80 @@
+# Actual local output excerpts (not replacement raw logs)
+B1 native initial STOP:
+g++ -std=c++11 -Wall -Wextra -Werror -pedantic -Iinclude test/obs_cr/test_obs_capture.cpp -o capture_test; compile exit=0
+capture_test: test/obs_cr/test_obs_capture.cpp:38: Assertion `wide.write(q,"TX","close")` failed.
+execution exit=134; original anchor blob d205bce836f761c6bd09d024ac3cb3b334c17e14; no target operation
+B1 initial linked STOP:
+capture_linked: test/obs_cr/test_obs_capture.cpp:16: linked_capture()::<lambda()>: Assertion `!t.receive(ms,w.data(),w.size(),rx,res)` failed.
+Corrected fixture expectation; STATE receive returns true and no reply.
+B1 semantic counterexample first run:
+FAIL: test_anchor_missing (__main__.Tests.test_anchor_missing)
+ValueError: capture ID close
+AssertionError: "missing/duplicate capture anchor" does not match "capture ID close"
+Ran 19 tests in 33.218s
+FAILED (failures=1)
+Corrected expected rejection regex only; strict verifier unchanged.
+Final combined affected run (tool terminated after 180s, no aggregate exit):
+test_anchor_clock_mutation (test_obs_campaign.Tests.test_anchor_clock_mutation) ... ok
+test_anchor_counter_mutation (test_obs_campaign.Tests.test_anchor_counter_mutation) ... ok
+test_anchor_missing (test_obs_campaign.Tests.test_anchor_missing) ... ok
+test_bad_build (test_obs_campaign.Tests.test_bad_build) ... ok
+test_bad_deadline (test_obs_campaign.Tests.test_bad_deadline) ... ok
+test_bad_recalibration (test_obs_campaign.Tests.test_bad_recalibration) ... ok
+test_complete (test_obs_campaign.Tests.test_complete) ... ok
+test_five_leading_boundary_rejected (test_obs_campaign.Tests.test_five_leading_boundary_rejected) ... ok
+test_four_leading_boundary (test_obs_campaign.Tests.test_four_leading_boundary) ... ok
+test_ingress_drop (test_obs_campaign.Tests.test_ingress_drop) ... ok
+test_ingress_independent_drained (test_obs_campaign.Tests.test_ingress_independent_drained) ... ok
+test_missing_arm_transition (test_obs_campaign.Tests.test_missing_arm_transition) ... ok
+test_missing_ingress (test_obs_campaign.Tests.test_missing_ingress) ... ok
+test_missing_recalibration (test_obs_campaign.Tests.test_missing_recalibration) ... ok
+test_no_exposure (test_obs_campaign.Tests.test_no_exposure) ... ok
+test_peer_emission_missing_from_dump (test_obs_campaign.Tests.test_peer_emission_missing_from_dump) ... ok
+test_unconsumed_script (test_obs_campaign.Tests.test_unconsumed_script) ... ok
+test_wrong_control_prefix (test_obs_campaign.Tests.test_wrong_control_prefix) ... ok
+test_wrong_reject_counter (test_obs_campaign.Tests.test_wrong_reject_counter) ... ok
+B2 operator run (before held-only marker rename):
+test_full_campaign (__main__.Tests.test_full_campaign) ... ok
+test_held_before_os (__main__.Tests.test_held_before_os) ... ok
+test_held_recipe (__main__.Tests.test_held_recipe) ... ok
+test_identity_missing_duplicate (__main__.Tests.test_identity_missing_duplicate) ... ok
+test_operator_timeout (__main__.Tests.test_operator_timeout) ... ok
+test_peer_reopen_denied_before_backend (__main__.Tests.test_peer_reopen_denied_before_backend) ... ok
+test_same_handle_and_no_exposure (__main__.Tests.test_same_handle_and_no_exposure) ... ok
+test_silent_ack_timeout (__main__.Tests.test_silent_ack_timeout) ... ok
+test_silent_boot_terminal (__main__.Tests.test_silent_boot_terminal) ... ok
+test_write_timeout (__main__.Tests.test_write_timeout) ... ok
+test_wrong_port_terminal (__main__.Tests.test_wrong_port_terminal) ... ok
+Ran 11 tests in 28.266s
+OK
+B3 production qualification:
+test_actual_git_frozen132 (__main__.CollectorTests.test_actual_git_frozen132) ... ok
+test_actual_private_prior_collection (__main__.CollectorTests.test_actual_private_prior_collection) ... ok
+test_ignored_compile_extra (__main__.CollectorTests.test_ignored_compile_extra) ... ok
+test_prior_artifact_mutation_denied (__main__.CollectorTests.test_prior_artifact_mutation_denied) ... ok
+test_private_mutation_denied (__main__.CollectorTests.test_private_mutation_denied) ... ok
+test_actual_driver_fake_subprocess (__main__.OfflineDriverTests.test_actual_driver_fake_subprocess) ... ok
+test_build_failure_blocks_rx (__main__.ProductionTests.test_build_failure_blocks_rx) ... ok
+test_collection_failure_blocks_rx (__main__.ProductionTests.test_collection_failure_blocks_rx) ... ok
+test_concurrency (__main__.ProductionTests.test_concurrency) ... ok
+test_crash_consumes (__main__.ProductionTests.test_crash_consumes) ... ok
+test_direct_hook_denied (__main__.ProductionTests.test_direct_hook_denied) ... ok
+test_dual_and_reentry (__main__.ProductionTests.test_dual_and_reentry) ... ok
+test_missing_external_release (__main__.ProductionTests.test_missing_external_release) ... ok
+test_missing_or_forged_receipt (__main__.ProductionTests.test_missing_or_forged_receipt) ... ok
+test_mutation (__main__.ProductionTests.test_mutation) ... ok
+test_partial_directory_consumed (__main__.ProductionTests.test_partial_directory_consumed) ... ok
+test_role_lease_and_wrong_order (__main__.ProductionTests.test_role_lease_and_wrong_order) ... ok
+test_symlink_namespace_denied (__main__.ProductionTests.test_symlink_namespace_denied) ... ok
+test_both_roles (__main__.SdkTests.test_both_roles) ... ok
+test_wrong_package (__main__.SdkTests.test_wrong_package) ... ok
+test_wrong_symbol (__main__.SdkTests.test_wrong_symbol) ... ok
+Ran 21 tests in 0.781s
+OK
+Affected guard/collector/emitted suite:
+Ran 18 tests in 0.801s
+OK
+Actual native grammar reader:
+test_actual_linked_grammar (__main__.Tests.test_actual_linked_grammar) ... ok
+Ran 1 test in 0.001s
+OK

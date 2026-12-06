@@ -1,0 +1,1 @@
+Development compile-only preflight: test Fake aggregate initialization rejected under C++11 (default member initializer). Replaced with explicit constructor; no acceptance test had run. Earlier local workspace path typo prevented test-file creation, not a test run. No kernel or threshold changes.

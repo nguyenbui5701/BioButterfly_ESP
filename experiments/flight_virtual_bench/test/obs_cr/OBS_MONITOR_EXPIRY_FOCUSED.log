@@ -1,0 +1,17 @@
+Python 3.13.5
+COMMAND=python -B -m unittest -v test_obs_transaction_residual.Tests.test_monitor_source_expiry_at_render_400ms test_obs_transaction_residual.Tests.test_monitor_reported_age_and_independent_rows test_obs_transaction_residual.Tests.test_monitor_metadata_invalid test_obs_transaction_residual.Tests.test_monitor_stalled_publish_keeps_expiry test_obs_transaction_residual.Tests.test_monitor_engine_poll_file_integration test_obs_transaction_residual.Tests.test_monitor_fresh_stale_boot_end test_obs_transaction_residual.Tests.test_viewer_stale_file_is_unknown test_obs_transaction_residual.Tests.test_monitor_slow_writer_bounded test_obs_transaction_residual.Tests.test_monitor_fault_does_not_stop
+test_monitor_source_expiry_at_render_400ms (test_obs_transaction_residual.Tests.test_monitor_source_expiry_at_render_400ms) ... ok
+test_monitor_reported_age_and_independent_rows (test_obs_transaction_residual.Tests.test_monitor_reported_age_and_independent_rows) ... ok
+test_monitor_metadata_invalid (test_obs_transaction_residual.Tests.test_monitor_metadata_invalid) ... ok
+test_monitor_stalled_publish_keeps_expiry (test_obs_transaction_residual.Tests.test_monitor_stalled_publish_keeps_expiry) ... ok
+test_monitor_engine_poll_file_integration (test_obs_transaction_residual.Tests.test_monitor_engine_poll_file_integration) ... ok
+test_monitor_fresh_stale_boot_end (test_obs_transaction_residual.Tests.test_monitor_fresh_stale_boot_end) ... ok
+test_viewer_stale_file_is_unknown (test_obs_transaction_residual.Tests.test_viewer_stale_file_is_unknown) ... ok
+test_monitor_slow_writer_bounded (test_obs_transaction_residual.Tests.test_monitor_slow_writer_bounded) ... ok
+test_monitor_fault_does_not_stop (test_obs_transaction_residual.Tests.test_monitor_fault_does_not_stop) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.010s
+
+OK
+EXEC_EXIT=0

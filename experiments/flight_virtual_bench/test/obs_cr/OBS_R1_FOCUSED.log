@@ -1,0 +1,36 @@
+OBS-R1 focused host evidence — parent ebd21156a31491e66441c2653f506d2cac8c2e9c
+Development compile STOP: C++11 linker undefined reference to fcl::LogQueue::burst (std::min reference ODR-use). No test executed. Corrected by passing prvalue unsigned(burst); different source revision.
+OBS_R1_LOGGER PASS: 11-record atomic group, deferred capacity, zero/partial UART, ordered wrap, rollback, overflow and invalid writer
+test_bad_command_terminal (__main__.Tests.test_bad_command_terminal) ... ok
+test_boot_generation_zero (__main__.Tests.test_boot_generation_zero) ... ok
+test_independent_authority (__main__.Tests.test_independent_authority) ... ok
+test_info_repeat (__main__.Tests.test_info_repeat) ... ok
+test_missing_ack_terminal (__main__.Tests.test_missing_ack_terminal) ... ok
+test_mutation (__main__.Tests.test_mutation) ... ok
+test_passive_prefix (__main__.Tests.test_passive_prefix) ... ok
+test_reset_live_and_noise (__main__.Tests.test_reset_live_and_noise) ... ok
+test_reset_without_contemporaneous_state (__main__.Tests.test_reset_without_contemporaneous_state) ... ok
+test_tick_and_counter (__main__.Tests.test_tick_and_counter) ... ok
+test_unsafe_close (__main__.Tests.test_unsafe_close) ... ok
+Ran 11 tests in 0.008s — OK
+test_empty_mandatory_phase (__main__.R1Tests.test_empty_mandatory_phase) ... ok
+test_logger_schema (__main__.R1Tests.test_logger_schema) ... ok
+test_missing_admission (__main__.R1Tests.test_missing_admission) ... ok
+test_preserve_failure_archive (__main__.R1Tests.test_preserve_failure_archive) ... ok
+test_same_ms_no_refresh (__main__.R1Tests.test_same_ms_no_refresh) ... ok
+test_stale_safe_flags_phase (__main__.R1Tests.test_stale_safe_flags_phase) ... ok
+test_strict_phase_no_calibration (__main__.R1Tests.test_strict_phase_no_calibration) ... ok
+Ran 7 tests in 0.010s — OK
+test_fake_success (__main__.GuardTests.test_fake_success) ... ok
+test_first_failure_no_rx (__main__.GuardTests.test_first_failure_no_rx) ... ok
+test_mutations (__main__.GuardTests.test_mutations) ... ok
+test_real_process_denied (__main__.GuardTests.test_real_process_denied) ... ok
+test_second_failure_no_retry (__main__.GuardTests.test_second_failure_no_retry) ... ok
+Ran 5 tests in 0.001s — OK
+run_obs3.py CLI: exit 2 (HELD, expected)
+qualify_obs_r1.py: Python syntax compilation only
+git ls-remote: Could not resolve host: github.com
+Integrated native differential: NOT_RUN. API blobs fetched but no complete locally materialized adapter/codec/kernel snapshot.
+Full positive continuous fake campaign: NOT_RUN.
+Target builds/hardware operations: 0.
+These are focused results, not full D gates. Previous evidence retained.
