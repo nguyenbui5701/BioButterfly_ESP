@@ -73,7 +73,7 @@ def verify_write(raw,role):
     need(s.count("TASK004_SAME_CONNECTION_GUARD_PASS")==1,"WRITE_DEVICE_GUARD")
     return dict(bytes=size,offset=0x10000,erase_range=[0x10000,end],sectors=(end-0x10000)//4096,tool_data_hash_verified=True,same_connection_device_guard=True)
 CHILD=r"""
-import hashlib,json,os,re,sys
+import hashlib,json,os,re,sys,struct
 from pathlib import Path
 q=json.loads(sys.stdin.read())
 sys.path.insert(0,q["module_parent"])
@@ -83,6 +83,25 @@ def need(x,why="CHILD_SCOPE"):
         print("TASK004_CHILD_STOP="+why,flush=True)
         raise RuntimeError(why)
 need(str(Path(esptool.__file__).resolve())==q["module_file"],"MODULE_ORIGIN")
+def installed_rx_table():
+    # Exact historical CR001 sector: five entries, flags zero, MD5, erased padding.
+    rows=((1,2,0x9000,0x5000,b'nvs'),(1,0,0xe000,0x2000,b'otadata'),
+          (0,0x10,0x10000,0x200000,b'app0'),(1,0x82,0x210000,0x1e0000,b'spiffs'),
+          (1,3,0x3f0000,0x10000,b'coredump'))
+    b=b''.join(struct.pack('<HBBII16sI',0x50aa,t,s,o,n,label,0) for t,s,o,n,label in rows)
+    b+=b'\xeb\xeb'+b'\xff'*14+hashlib.md5(b).digest()
+    return b+b'\xff'*(4096-len(b))
+
+def installed_layout(role,table,end,generated_sha):
+    need(len(table)==4096,'DEVICE_PARTITION_LENGTH')
+    if role=='RX':
+        need(table==installed_rx_table(),'DEVICE_RX_HISTORICAL_LAYOUT')
+        need(0x10000<end<=0x210000 and end%4096==0,'DEVICE_RX_APP_RANGE')
+    elif role=='TX':
+        need(hashlib.sha256(table[:3072]).hexdigest()==generated_sha,'DEVICE_TX_PARTITION_LAYOUT')
+        need(0x10000<end<=0x150000 and end%4096==0,'DEVICE_TX_APP_RANGE')
+    else:raise ValueError('DEVICE_ROLE')
+
 need(esptool.__version__==q["version"],"MODULE_VERSION")
 need(q["role"] in ("RX","TX"))
 expected=bytes.fromhex(q["mac"])
@@ -116,7 +135,7 @@ def guarded_write(esp,args):
     # Read ONLY the partition table, not NVS, keys, app or entire flash.
     need(esp.IS_STUB,"PARTITION_READ_STUB_REQUIRED")
     table=esp.read_flash(0x8000,4096)
-    need(len(table)==4096 and hashlib.sha256(table[:3072]).hexdigest()==q["partition_sha256"],"DEVICE_PARTITION_LAYOUT")
+    installed_layout(q["role"],table,q["end"],q["partition_sha256"])
     print("TASK004_DEVICE_SECURITY_LAYOUT_PASS",flush=True)
     print("TASK004_SAME_CONNECTION_GUARD_PASS",flush=True)
     return original(esp,args)
@@ -503,13 +522,32 @@ def prior_zero_write(base):
     need(not any(f.name.startswith(("RX.","TX.")) for f in (folder/"PRIVATE_DO_NOT_SHARE").iterdir()),"PRIOR_ROLE_ACTIVITY")
     return ident(archive)
 
+def prior_layout_stop(base):
+    folder=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_EOL_R1"
+    archive=folder.with_suffix(".zip")
+    need(ident(archive)==dict(bytes=1552,sha256="88a766b383bfbeae543cc2beb0546c640e579298e734f71dad95e13d6e40071f"),"PRIOR_LAYOUT_ARCHIVE")
+    t=(folder/"terminal.json").read_bytes()
+    need(len(t)==3927 and hashlib.sha256(t).hexdigest()=="09f2965afac0e978daba8b6b7002dc4b4928acad73d22ced6b0ae2a8cdceb225","PRIOR_LAYOUT_TERMINAL")
+    with zipfile.ZipFile(archive) as z:
+        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==t,"PRIOR_LAYOUT_ZIP")
+    v=json.loads(t)
+    need(v["source"]=="f599bc682b56da70c3952ac8ae42d05317bf5dcf" and v["build_head"]==HEAD and v["status"]=="STOP" and v["exit"]==1 and v["stage"]=="RX_WRITE" and v["failure"]=="WRITE_EXIT_RX" and v["write_invocations"]==1 and v["rebuilds"]==v["host_test_reruns"]==0 and set(v["roles"])=={"RX"},"PRIOR_LAYOUT_SCOPE")
+    row=v["roles"]["RX"]
+    need(row["diagnostic"]=="DEVICE_PARTITION_LAYOUT" and row["write_exit"]!=0 and row["write_invocations"]==1 and row["status"]=="STOP","PRIOR_LAYOUT_ROLE")
+    p=folder/"PRIVATE_DO_NOT_SHARE"/"RX.write.log"
+    need(ident(p)==v["raw_logs"]["RX.write.log"]==dict(bytes=722,sha256="00138a44fd5798d70de1e09e10dfcad8a444194b7d5d6cded29d41ad21539116"),"PRIOR_LAYOUT_WRITE_LOG")
+    raw=p.read_bytes()
+    need(b"TASK004_CHILD_STOP=DEVICE_PARTITION_LAYOUT" in raw and not any(x in raw for x in (b"TASK004_SAME_CONNECTION_GUARD_PASS",b"TASK004_DEVICE_SECURITY_LAYOUT_PASS",b"Flash will be erased",b"Wrote ",b"Hash of data verified.")),"PRIOR_LAYOUT_PREWRITE_ONLY")
+    need(not any(f.name in ("TX.write.log","RX.runtime.raw","TX.runtime.raw") for f in (folder/"PRIVATE_DO_NOT_SHARE").iterdir()),"PRIOR_LAYOUT_ROLE_ACTIVITY")
+    return ident(archive)
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("--base",default=r"D:\Vibecode\biobutterfly");p.add_argument("--source",required=True);p.add_argument("--owner-go",action="store_true");a=p.parse_args()
     need(a.owner_go,"OWNER_DEPLOYMENT_GO_REQUIRED")
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
-    base=Path(a.base).resolve();retained=prior_zero_write(base);out=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_EOL_R1";archive=out.with_suffix(".zip")
+    base=Path(a.base).resolve();retained=prior_zero_write(base);layout_stop=prior_layout_stop(base);out=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_LAYOUT_R2";archive=out.with_suffix(".zip")
     need(not archive.exists(),"RUN_EXISTS");out.mkdir(exist_ok=False);private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,build_head=HEAD,status="STOP",artifacts={},roles={},write_invocations=0,rebuilds=0,host_test_reruns=0,servo_pcb_2s_merge="HELD",retained_zero_write_stop=retained)
+    report=dict(source=a.source,build_head=HEAD,status="STOP",artifacts={},roles={},write_invocations=0,rebuilds=0,host_test_reruns=0,servo_pcb_2s_merge="HELD",retained_zero_write_stop=retained,retained_prewrite_layout_stop=layout_stop)
     stage="ARTIFACT_ADMISSION";rc=1
     try:
         _,apps,tables,macs,modules,parser=artifact_admission(base,private,report)
