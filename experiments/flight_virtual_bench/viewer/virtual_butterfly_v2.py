@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import math
+import re
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -13,6 +14,7 @@ from pwm_preview import Preview, PWM_FIELDS, CENTER_US, DEMO_AMPLITUDE_US, draw_
 
 BUILD = 'ed5fa54cd0ce288271bbfa07cab655c532048e54'
 MODES = ('BOOTING', 'DISARMED', 'ARMED_IDLE', 'ACTIVE', 'FAILSAFE_STOP', 'FAULT_LATCHED')
+REASONS = ('BOOT','PROVISIONED','INVALIDATED','WAITING','ARMED','CONTROL','STOP','WATCHDOG_TIMEOUT','HEALTH','EXTERNAL_FAULT','TRANSPORT','QUEUE','CLOCK','CLEARED','RECOVERED')
 AXES = ('lx', 'ly', 'rx', 'ry')
 BUTTONS = ('B1', 'B2', 'B3', 'B4', 'LSW', 'RSW')
 FIELDS = ('boot','build','sample','ms','phase','session','generation','seq','age','mode','reason','flags','valid',*AXES,'buttons','rt','rs','et','es','enable','fault','exhausted','drops','radio')
@@ -20,7 +22,8 @@ LIMIT = 100000
 
 
 class Observation:
-    def __init__(self):
+    def __init__(self, expected_build=BUILD):
+        self.expected_build = expected_build
         self.stream = Stream()
         self.last_key = None
         self.gesture = None
@@ -36,7 +39,7 @@ class Observation:
     def read(self, raw, now):
         self.stream.feed(raw, now)
         d = self.stream.view(now)
-        if d is None or d['build'] != BUILD:
+        if d is None or d['build'] != self.expected_build:
             self.gesture = None
             self.progress = 0.0
             self.qualified = False
@@ -73,11 +76,13 @@ class Observation:
 
 
 class Recorder:
-    def __init__(self, out, port):
+    def __init__(self, out, port, expected_build=BUILD):
         out.mkdir(parents=True, exist_ok=True)
         self.folder = Path(mkdtemp(prefix='Butterfly_V2_', dir=out))
         self.start = time.monotonic()
         self.port = port
+        self.expected_build = expected_build
+        self.lifecycle = None
         self.rows = self.samples = 0
         self.events = {}
         self.modes = {}
@@ -120,6 +125,20 @@ class Recorder:
             self.record(status)
             self.last_state = status
         if new and d is not None:
+            # Transition events refer to observations, not reconstructed RF events.
+            old = self.lifecycle
+            key = (d['boot'], d['session'], d['mode'], d['reason'])
+            if old is None:
+                self.record('RX_FIRST_OBSERVED')
+            elif old[0] != key[0]:
+                self.record('RX_BOOT_CHANGED')
+            elif old[1] != key[1]:
+                self.record('SESSION_CLOSED' if not key[1] else 'SESSION_BOUND' if not old[1] else 'SESSION_REPLACED')
+            if old != key and d['mode'] == 4:
+                self.record('RX_STOP_REASON_' + REASONS[d['reason']])
+            if old != key and d['reason'] == 14:
+                self.record('RX_RECOVERED')
+            self.lifecycle = key
             self.record('SAMPLE', d, pwm)
 
     def finish(self):
@@ -127,7 +146,7 @@ class Recorder:
             return None
         self.closed = True
         self.f.close()
-        summary = dict(schema='BUTTERFLY_V2_OBSERVATION', expected_build=BUILD, port=self.port,
+        summary = dict(schema='BUTTERFLY_V2_OBSERVATION', expected_build=self.expected_build, port=self.port,
                        elapsed_s=round(time.monotonic()-self.start,3), rows=self.rows, samples=self.samples,
                        events=self.events, modes=self.modes, max_observed_age_ms=self.max_age,
                        recording_limit=LIMIT, truncated=self.rows>=LIMIT, error=self.error,
@@ -144,8 +163,11 @@ class Recorder:
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--port', default='COM3')
+    p.add_argument('--expected-build', default=BUILD, help='Exact deployed RX firmware commit; never auto-admit unknown firmware')
     p.add_argument('--out', type=Path, default=Path.home()/'BioButterfly_Logs')
     args = p.parse_args()
+    if not re.fullmatch(r'[0-9a-f]{40}', args.expected_build):
+        p.error('--expected-build must be an exact 40-character lowercase Git SHA')
     import serial
     import tkinter as tk
     from tkinter import ttk
@@ -156,10 +178,10 @@ def main():
     root.configure(bg='#101e2d')
     style = ttk.Style(root)
     style.configure('TProgressbar', thickness=12)
-    obs = Observation()
+    obs = Observation(args.expected_build)
     preview = Preview()
     try:
-        rec = Recorder(args.out,args.port)
+        rec = Recorder(args.out,args.port,args.expected_build)
     except OSError as exc:
         rec = None
         print('Recording unavailable:',type(exc).__name__,flush=True)
@@ -229,14 +251,16 @@ def main():
             link='READY' if d['phase']==3 else 'WAITING FOR TX'
             age='--' if d['age']==0xffffffff else str(d['age'])+' ms'
             status.config(text=mode+' | '+link,fg='#f87171' if d['fault'] or d['mode']==4 else '#5eead4' if d['phase']==3 else '#fbbf24')
-            detail.config(text=f"{args.port} | age {age} | reason {d['reason']} | fault {d['fault']} | history {d['exhausted']} | observer drop {d['drops']}")
+            detail.config(text=f"{args.port} | age {age} | reason {REASONS[d['reason']]} | fault {d['fault']} | history {d['exhausted']} | observer drop {d['drops']}")
         for k,(bar,val) in axis_labels.items():
             bar['value']=d[k]+1000 if valid else 1000;val.config(text=f'{d[k]:+d}' if valid else '-- UNKNOWN')
         for i,k in enumerate(BUTTONS):
             pressed=bool(d['buttons']&(1<<i)) if valid else False
             buttons[k].config(text=k+(' ON' if pressed else ' OFF') if valid else k+' --',fg='#5eead4' if pressed else '#cbd5e1')
         armbar['value']=obs.progress*1000 if valid else 0
-        if d is None or not valid:
+        if d is not None and d['mode']==4:
+            hint='RX STOP: release all buttons and center sticks; wait for DISARMED' if d['reason']==6 else 'RX FAILSAFE: '+REASONS[d['reason']]+'; no automatic ARM'
+        elif d is None or not valid:
             hint='ARM: waiting for fresh valid input'
         elif d['mode']!=1:
             hint='RX '+MODES[d['mode']]

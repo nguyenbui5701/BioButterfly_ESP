@@ -33,7 +33,16 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as p:
             r=v.Recorder(Path(p),'COM3');o=v.Observation();o.read(wire(1),.1);d,new=o.read(wire(2),.2);r.observe('LIVE',d,new);r.observe('LIVE',d,False);r.observe('UNKNOWN / STALE',None,False);z=r.finish()
             with zipfile.ZipFile(z) as f:
-                self.assertIsNone(f.testzip());s=json.loads(f.read('summary.json'));rows=list(csv.DictReader(f.read('observations.csv').decode().splitlines()));self.assertEqual(s['samples'],1);self.assertEqual(len(rows),3);self.assertEqual(rows[-1]['lx'],'');self.assertEqual(rows[1]['seq'],'4');self.assertIn('not RF delivery',s['limitation'])
+                self.assertIsNone(f.testzip());s=json.loads(f.read('summary.json'));rows=list(csv.DictReader(f.read('observations.csv').decode().splitlines()));self.assertEqual(s['samples'],1);self.assertEqual(len(rows),4);self.assertEqual(rows[-1]['lx'],'');self.assertEqual(rows[2]['seq'],'4');self.assertIn('not RF delivery',s['limitation'])
+    def test_explicit_build(self):
+        o=v.Observation('a'*40);o.read(wire(1,build='a'*40),.1);self.assertTrue(o.read(wire(2,build='a'*40),.2)[1]);self.assertEqual(o.read(wire(3),.3),(None,False))
+    def test_lifecycle_events(self):
+        with tempfile.TemporaryDirectory() as p:
+            r=v.Recorder(Path(p),'COM3','a'*40);o=v.Observation('a'*40)
+            for n,kw in enumerate(({}, {}, {'mode':4,'reason':6,'valid':0}, {'mode':4,'reason':6,'valid':0}, {'mode':1,'reason':14}, {'session':0,'phase':1,'seq':0,'age':4294967295,'valid':0,'reason':2}, {'session':456,'reason':1}),1):
+                d,new=o.read(wire(n,build='a'*40,**kw),n*.1);r.observe('LIVE' if d else 'UNKNOWN / STALE',d,new)
+            with zipfile.ZipFile(r.finish()) as f:
+                s=json.loads(f.read('summary.json'));self.assertEqual(s['expected_build'],'a'*40);self.assertEqual(s['events']['RX_STOP_REASON_STOP'],1);self.assertEqual(s['events']['RX_RECOVERED'],1);self.assertEqual(s['events']['SESSION_CLOSED'],1);self.assertEqual(s['events']['SESSION_BOUND'],1);self.assertEqual(s['samples'],6)
     def test_reset(self):
         o=v.Observation();o.read(wire(1),.1);o.read(wire(2),.2);o.reset();self.assertEqual(o.read(b'',.3),(None,False))
     def test_cap(self):
