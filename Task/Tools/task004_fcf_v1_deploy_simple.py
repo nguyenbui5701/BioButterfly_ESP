@@ -163,9 +163,19 @@ def check_file(p,pin):
     need(p.is_file() and not p.is_symlink() and ident(p)==pin,"LOCAL_ARTIFACT_IDENTITY")
 
 def source_file(repo,name):
-    p=repo/name
+    rel=Path(name)
+    need(not rel.is_absolute() and '..' not in rel.parts and rel.suffix=='.py',"SOURCE_FILE_PATH")
+    p=repo/rel
+    need(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(repo.resolve()),"SOURCE_FILE_PATH")
+    spec=HEAD+':'+rel.as_posix()
+    expected=subprocess.check_output(['git','-C',str(repo),'cat-file','blob',spec],timeout=30)
+    need(blob(expected)==git(repo,'rev-parse',spec),"SOURCE_GIT_BLOB")
     b=p.read_bytes()
-    need(not p.is_symlink() and blob(b)==git(repo,"rev-parse",HEAD+":"+Path(name).as_posix()),"SOURCE_FILE_PIN")
+    # Git for Windows may materialize canonical LF blobs as CRLF. Admit
+    # only exact bytes or the exact deterministic checkout transformation.
+    if b!=expected and not (b'\r' not in expected and b==expected.replace(b'\n',b'\r\n')):
+        say('Source mismatch: '+rel.as_posix())
+        raise ValueError('SOURCE_FILE_PIN')
     return p
 
 def run_read(args,log,cwd=None):
@@ -480,13 +490,26 @@ def practical(serial,list_ports,rxdev,mac,parser,private,initial_boot):
         return dict(new_rx_boot=True,operator_power_cycle_confirmed=True,no_host_commands_or_serial_during_initial_wait=True,neutral_disarmed=True,actual_motion=True,observed_throttle=active["et"],observed_steer=active["es"],stop_zero=True,port=dev["port"],formal_timing_not_measured=True,viewer_independence_not_run=True)
     finally:rx.close()
 
+def prior_zero_write(base):
+    folder=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT"
+    archive=folder.with_suffix(".zip")
+    need(ident(archive)==dict(bytes=499,sha256="dc5a2b0a538c48325e02c19df71fd9d312b7d076cbc030a684645970bd658539"),"PRIOR_STOP_ARCHIVE")
+    t=(folder/"terminal.json").read_bytes()
+    need(len(t)==876 and hashlib.sha256(t).hexdigest()=="42e1db88b8d3a179e62b9253bda85d3551ce3f470ab756e2c214ff878a4cc494","PRIOR_STOP_TERMINAL")
+    with zipfile.ZipFile(archive) as z:
+        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==t,"PRIOR_STOP_ZIP")
+    v=json.loads(t)
+    need(v["source"]=="81241ed4143a895f024f13f8908d2f8af0969bfc" and v["build_head"]==HEAD and v["status"]=="STOP" and v["exit"]==1 and v["stage"]=="ARTIFACT_ADMISSION" and v["failure"]=="SOURCE_FILE_PIN" and v["write_invocations"]==v["rebuilds"]==v["host_test_reruns"]==0 and v["roles"]==v["artifacts"]==v["raw_logs"]=={},"PRIOR_ZERO_WRITE")
+    need(not any(f.name.startswith(("RX.","TX.")) for f in (folder/"PRIVATE_DO_NOT_SHARE").iterdir()),"PRIOR_ROLE_ACTIVITY")
+    return ident(archive)
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("--base",default=r"D:\Vibecode\biobutterfly");p.add_argument("--source",required=True);p.add_argument("--owner-go",action="store_true");a=p.parse_args()
     need(a.owner_go,"OWNER_DEPLOYMENT_GO_REQUIRED")
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
-    base=Path(a.base).resolve();out=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT";archive=out.with_suffix(".zip")
+    base=Path(a.base).resolve();retained=prior_zero_write(base);out=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_EOL_R1";archive=out.with_suffix(".zip")
     need(not archive.exists(),"RUN_EXISTS");out.mkdir(exist_ok=False);private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,build_head=HEAD,status="STOP",artifacts={},roles={},write_invocations=0,rebuilds=0,host_test_reruns=0,servo_pcb_2s_merge="HELD")
+    report=dict(source=a.source,build_head=HEAD,status="STOP",artifacts={},roles={},write_invocations=0,rebuilds=0,host_test_reruns=0,servo_pcb_2s_merge="HELD",retained_zero_write_stop=retained)
     stage="ARTIFACT_ADMISSION";rc=1
     try:
         _,apps,tables,macs,modules,parser=artifact_admission(base,private,report)
