@@ -7,6 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 from virtual_butterfly import parse
 from virtual_butterfly_v2 import Observation, FIELDS, MODES, REASONS, AXES, BUTTONS
 from model import BUILD, Model, Profile, Servo, provenance, admitted
+from flutter import FlutterProfile, PRESETS, ENVELOPES, make_model, profile_provenance, preset
 
 LIMIT=100000
 MAX_INPUT=40*1024*1024
@@ -19,7 +20,7 @@ class Evidence:
         self.profile=profile
         self.source=source
         self.f=(self.folder/'observations.csv').open('x',newline='',encoding='utf8')
-        self.writer=csv.DictWriter(self.f,fieldnames=['elapsed_s','event','input_observed_s',*FIELDS,'v2_left_us','v2_right_us',*Model(profile).snapshot()])
+        self.writer=csv.DictWriter(self.f,fieldnames=['elapsed_s','event','input_observed_s',*FIELDS,'v2_left_us','v2_right_us',*make_model(profile).snapshot()])
         self.writer.writeheader()
         self.rows=0
         self.events={}
@@ -51,7 +52,7 @@ class Evidence:
         if self.closed: return None
         self.closed=True
         self.f.close()
-        summary=dict(schema='BUTTERFLY_V3_MODEL_V2',source_sha256={n:hashlib.sha256(Path(__file__).with_name(n).read_bytes()).hexdigest() for n in ('model.py','app.py')},expected_build=BUILD,source=self.source,profile=provenance(self.profile),rows=self.rows,events=self.events,modes=self.modes,sessions=len(self.sessions),model_active_rows=self.active,limited_rows=self.limit_hits,truncated=self.rows>=LIMIT,error=self.error,limitation='Host model only; no measured electrical PWM, angle, forces, RF delivery or flight claim.')
+        summary=dict(schema='BUTTERFLY_V3_FLUTTER_V1',source_sha256={n:hashlib.sha256(Path(__file__).with_name(n).read_bytes()).hexdigest() for n in ('model.py','app.py','flutter.py')},expected_build=BUILD,source=self.source,profile=profile_provenance(self.profile),rows=self.rows,events=self.events,modes=self.modes,sessions=len(self.sessions),model_active_rows=self.active,limited_rows=self.limit_hits,truncated=self.rows>=LIMIT,error=self.error,limitation='Host model only; no measured electrical PWM, angle, forces, RF delivery or flight claim.')
         (self.folder/'summary.json').write_text(json.dumps(summary,indent=2)+'\n',encoding='utf8')
         archive=self.folder.with_suffix('.zip')
         with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED) as z:
@@ -77,8 +78,8 @@ def read_rows(path):
 
 
 def replay(path,out,profile):
-    model=Model(profile)
-    rec=Evidence(out,profile,'V2 observed CSV replay (not raw wire)')
+    model=make_model(profile)
+    rec=Evidence(out,profile,'R1 observed CSV replay (not raw wire)')
     previous=None
     stamp=None
     t=0.
@@ -129,17 +130,30 @@ def main():
     p.add_argument('--expected-build',default=BUILD,choices=[BUILD])
     p.add_argument('--out',type=Path,default=Path.home()/'BioButterfly_Logs')
     p.add_argument('--replay',type=Path)
+    p.add_argument('--algorithm',choices=['legacy','flutter'],default='flutter')
+    p.add_argument('--envelope',choices=list(ENVELOPES),default='demo')
+    p.add_argument('--preset',choices=list(PRESETS),default='Cruise')
+    p.add_argument('--boost',type=float)
+    p.add_argument('--pitch',type=float)
+    p.add_argument('--frequency-cap',type=float)
+    p.add_argument('--steering-trim',type=float,default=0.)
     p.add_argument('--wave',choices=['triangle','sine'],default='triangle')
     p.add_argument('--variable',action='store_true')
-    p.add_argument('--upper',type=float,default=18)
-    p.add_argument('--lower',type=float,default=20)
-    p.add_argument('--gain',type=float,default=.2)
+    p.add_argument('--upper',type=float)
+    p.add_argument('--lower',type=float)
+    p.add_argument('--gain',type=float)
     for side in ('left','right'):
         for name,typ,default in [('trim',float,0),('tau',float,.025),('delay-ms',int,10),('speed',float,750),('deadband',float,.25)]:
             p.add_argument('--'+side+'-'+name,type=typ,default=default)
     a=p.parse_args()
     def servo(side): return Servo(**{k:getattr(a,side+'_'+k) for k in ('trim','tau','delay_ms','speed','deadband')})
-    profile=Profile(a.wave,not a.variable,a.upper,a.lower,a.gain,servo('left'),servo('right'))
+    if a.algorithm=='legacy':
+        if a.envelope!='demo':p.error('Legacy requires demo envelope')
+        profile=Profile(a.wave,not a.variable,18 if a.upper is None else a.upper,20 if a.lower is None else a.lower,.2 if a.gain is None else a.gain,servo('left'),servo('right'))
+    else:
+        from dataclasses import replace
+        profile=preset(a.preset,a.envelope,wave=a.wave,fixed=not a.variable,left=servo('left'),right=servo('right'),steering_trim=a.steering_trim)
+        profile=replace(profile,**{k:getattr(a,k) for k in ('upper','lower','gain','boost','pitch','frequency_cap') if getattr(a,k) is not None})
     if a.replay: replay(a.replay,a.out,profile)
     else: live(a.port,a.out,profile)
 
@@ -148,19 +162,20 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
     import tkinter as tk
     if serial_module is None: import serial as serial_module
     serial=serial_module
-    root=tk.Tk();root.title('BioButterfly V3 | SIMULATION ONLY');root.geometry('1040x800');root.minsize(820,650)
+    root=tk.Tk();root.title('BioButterfly V3 | SIMULATION ONLY');root.geometry('1040x850');root.minsize(820,700)
     root.configure(bg='#101e2d')
     def label(s,size=11):
         x=tk.Label(root,text=s,bg='#101e2d',fg='#e2e8f0',font=('Consolas',size),justify='left');x.pack(pady=2);return x
     label('BIOBUTTERFLY / VIRTUAL SERVO DYNAMICS V3',18)
     status=label('UNKNOWN');inputs=label('INPUT UNKNOWN');detail=label('');log=label('')
+    profile_label=label('')
     wing=tk.Canvas(root,bg='#172c40',height=250,highlightthickness=0);wing.pack(fill='both',expand=True,padx=10)
     plot=tk.Canvas(root,bg='#172c40',height=220,highlightthickness=0);plot.pack(fill='both',expand=True,padx=10,pady=6)
     chart=tk.StringVar(value='Angle')
     tk.OptionMenu(root,chart,'Angle','PWM','Speed','Error').pack()
     label('MODEL ONLY | grey planner target, white held command, cyan/amber modeled angles')
     label('REFERENCE: 333Hz / 750deg/s at 7.4V | ASSUMED: travel, dynamics and geometry | MEASURED: none',10)
-    obs=Observation(BUILD);model=Model(profile);history=deque(maxlen=180)
+    obs=Observation(BUILD);model=make_model(profile);history=deque(maxlen=180)
     start=time.monotonic();h=None;last_open=-10.;last_state=None;last_key=None;stamp=None;last_log=-1.
     settings_window=None
     try: rec=Evidence(out,profile,'live read-only VCO1')
@@ -184,6 +199,24 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         for row,key in enumerate(('trim','tau','delay_ms','speed','deadband'),6):
             tk.Label(win,text=key).grid(row=row,column=0,sticky='w')
             for col,side in enumerate(('left','right'),1):entry(row,side+'_'+key,getattr(getattr(profile,side),key),col)
+        algorithm=tk.StringVar(win,value='flutter' if isinstance(profile,FlutterProfile) else 'legacy')
+        envelope=tk.StringVar(win,value=getattr(profile,'envelope','demo'))
+        flight=tk.StringVar(win,value=getattr(profile,'flight_profile','Cruise'))
+        for row,name,var,choices in ((13,'Algorithm',algorithm,('legacy','flutter')),(14,'Virtual envelope',envelope,tuple(ENVELOPES)),(15,'Flight profile',flight,tuple(PRESETS))):
+            tk.Label(win,text=name).grid(row=row,column=0,sticky='w');tk.OptionMenu(win,var,*choices).grid(row=row,column=1)
+        for row,key,default in ((16,'boost',.12),(17,'pitch',90.),(18,'frequency_cap',4.),(19,'steering_trim',0.)):
+            tk.Label(win,text=key).grid(row=row,column=0,sticky='w');entry(row,key,getattr(profile,key,default))
+        def load_preset():
+            q=preset(flight.get(),envelope.get())
+            algorithm.set('flutter');wave.set(q.wave);fixed.set(q.fixed)
+            for key in ('upper','lower','gain','boost','pitch','frequency_cap','steering_trim'):
+                e=values[key];e.delete(0,'end');e.insert(0,str(getattr(q,key)))
+        tk.Button(win,text='Load FLUTTER preset',command=load_preset).grid(row=15,column=2)
+        def load_legacy():
+            q=Profile();algorithm.set('legacy');envelope.set('demo');wave.set(q.wave);fixed.set(q.fixed)
+            for key in ('upper','lower','gain'):
+                e=values[key];e.delete(0,'end');e.insert(0,str(getattr(q,key)))
+        tk.Button(win,text='Load Legacy defaults',command=load_legacy).grid(row=13,column=2)
         feedback=tk.Label(win,name='feedback',text='',wraplength=480,justify='left');feedback.grid(row=12,column=0,columnspan=3,pady=5)
         def apply():
             nonlocal model,profile,rec,last_state,last_key,stamp,last_log
@@ -192,7 +225,14 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
                 feedback.config(text='REJECTED: fresh non-ACTIVE RX state required');return
             try:
                 def servo(side):return Servo(**{key:(int if key=='delay_ms' else float)(values[side+'_'+key].get()) for key in ('trim','tau','delay_ms','speed','deadband')})
-                candidate=Profile(wave.get(),fixed.get(),*[float(values[k].get()) for k in ('upper','lower','gain')],servo('left'),servo('right'))
+                args=(wave.get(),fixed.get(),*[float(values[k].get()) for k in ('upper','lower','gain')],servo('left'),servo('right'))
+                if algorithm.get()=='flutter':
+                    candidate=FlutterProfile(*args,envelope.get(),flight.get(),*[float(values[k].get()) for k in ('boost','frequency_cap','pitch','steering_trim')])
+                else:
+                    if envelope.get()!='demo':raise ValueError('Legacy requires demo envelope')
+                    candidate=Profile(*args)
+                lo,hi=ENVELOPES[getattr(candidate,'envelope','demo')][:2]
+                if any(not lo<=p.angle<=hi for p in model.plants):raise ValueError('Residual angle outside new virtual envelope; restart App for new scenario')
             except (ValueError,TypeError) as e:
                 feedback.config(text='REJECTED: '+str(e));return
             if candidate==profile:
@@ -207,7 +247,7 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
                 try:next_rec.finish()
                 except (OSError,ValueError):pass
                 rec=None;feedback.config(text='REJECTED: previous evidence export failed');return
-            replacement=Model(candidate)
+            replacement=make_model(candidate)
             for old,new in zip(model.plants,replacement.plants):
                 new.angle=old.angle;new.reset()
             model,profile,rec=replacement,candidate,next_rec
@@ -256,6 +296,7 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         last_state=state
         status.config(text=f'RX USB {state} | TX RF UNKNOWN' if d is None else f"RX USB LIVE | TX RF {'HEALTHY' if d['radio'] and d['valid'] else 'UNCONFIRMED'} | {MODES[d['mode']]} | {REASONS[d['reason']]} | session {d['session']} gen {d['generation']} | age {d['age']} ms")
         inputs.config(text='INPUT UNKNOWN' if d is None or not d['valid'] else ' '.join(f'{k.upper()} {d[k]:+5}' for k in AXES)+' | '+ ' '.join(f"{k}:{int(bool(d['buttons']&(1<<i)))}" for i,k in enumerate(BUTTONS)))
+        profile_label.config(text=f"{'V3-FLUTTER' if isinstance(profile,FlutterProfile) else 'V3 Legacy'} | {getattr(profile,'flight_profile','legacy')} | VIRTUAL {getattr(profile,'envelope','demo')} | {getattr(profile,'wave','triangle')}")
         detail.config(text=f"{m['model_state']} | {m['flap_hz']:.2f} Hz | PWM L/R {m['left_pwm_us']}/{m['right_pwm_us']} us | "+('RATE LIMIT ' if m['left_rate_limited'] or m['right_rate_limited'] else '')+('TRAVEL LIMIT' if m['left_travel_limited'] or m['right_travel_limited'] else ''))
         detail.config(text=detail.cget('text')+' | '+('DEMAND > SPEED (since activation)' if m['left_demand_exceeds_speed'] or m['right_demand_exceeds_speed'] else ''))
         log.config(text='Recording unavailable' if rec is None else f"Rows {rec.rows} | "+(rec.error or ('LIMIT' if rec.rows>=LIMIT else 'ZIP on close')))
@@ -280,12 +321,13 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
             y0=hh*(.25+j*.5);plot.create_line(35,y0,w-8,y0,fill='#475569');plot.create_text(6,y0,anchor='w',fill=color,text=k[0].upper())
             if chart.get()=='PWM':
                 us=m[k+'_pwm_us'];x0=35;x1=w-8
-                plot.create_text(x0,y0-24,anchor='w',fill=color,text='OFF' if us is None else f'{us} us / {us*333/10000:.1f}% duty | 333Hz model')
+                plot.create_text(x0,y0-24,anchor='w',fill=color,text='OFF' if us is None else f'{us} us / {us*m.get("carrier_hz",333)/10000:.1f}% duty | {m.get("carrier_hz",333)}Hz model')
                 if us is not None:
-                    edge=x0+(x1-x0)*us*333/1e6
+                    edge=x0+(x1-x0)*us*m.get('carrier_hz',333)/1e6
                     plot.create_line(x0,y0+12,x0,y0-12,edge,y0-12,edge,y0+12,x1,y0+12,fill=color,width=2)
                 continue
             fields,scale={'Angle':([(k+'_target_deg','#94a3b8'),(k+'_held_deg','#e2e8f0'),(k+'_angle_deg',color)],125),'Speed':([(k+'_speed_deg_s',color),(k+'_demand_deg_s','#94a3b8')],4000),'Error':([(k+'_error_deg',color)],250)}[chart.get()]
+            if chart.get() in ('Angle','Error') and getattr(profile,'envelope','demo')!='demo':scale*=4
             for field,c in fields:
                 pts=[]
                 for at,r in history:
