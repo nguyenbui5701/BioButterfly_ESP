@@ -13,6 +13,15 @@ LIMIT=100000
 MAX_INPUT=40*1024*1024
 
 
+def profile_display(p):
+    if isinstance(p,FlutterProfile):
+        base=p.flight_profile
+        name=base if p==preset(base,p.envelope) else f'CUSTOM ({base})'
+        return f'V3-FLUTTER | {name} | VIRTUAL {p.envelope} | {p.wave}'
+    name='Legacy' if p==Profile() else 'CUSTOM (Legacy)'
+    return f'V3 {name} | VIRTUAL demo | {p.wave}'
+
+
 class Evidence:
     def __init__(self,out,profile,source):
         out.mkdir(parents=True,exist_ok=True)
@@ -52,7 +61,7 @@ class Evidence:
         if self.closed: return None
         self.closed=True
         self.f.close()
-        summary=dict(schema='BUTTERFLY_V3_FLUTTER_V1',source_sha256={n:hashlib.sha256(Path(__file__).with_name(n).read_bytes()).hexdigest() for n in ('model.py','app.py','flutter.py')},expected_build=BUILD,source=self.source,profile=profile_provenance(self.profile),rows=self.rows,events=self.events,modes=self.modes,sessions=len(self.sessions),model_active_rows=self.active,limited_rows=self.limit_hits,truncated=self.rows>=LIMIT,error=self.error,limitation='Host model only; no measured electrical PWM, angle, forces, RF delivery or flight claim.')
+        summary=dict(schema='BUTTERFLY_V3_FLUTTER_V1',source_sha256={n:hashlib.sha256(Path(__file__).with_name(n).read_bytes()).hexdigest() for n in ('model.py','app.py','flutter.py')},expected_build=BUILD,source=self.source,profile=profile_provenance(self.profile),profile_display=profile_display(self.profile),rows=self.rows,events=self.events,modes=self.modes,sessions=len(self.sessions),model_active_rows=self.active,limited_rows=self.limit_hits,truncated=self.rows>=LIMIT,error=self.error,limitation='Host model only; no measured electrical PWM, angle, forces, RF delivery or flight claim.')
         (self.folder/'summary.json').write_text(json.dumps(summary,indent=2)+'\n',encoding='utf8')
         archive=self.folder.with_suffix('.zip')
         with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED) as z:
@@ -168,7 +177,7 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         x=tk.Label(root,text=s,bg='#101e2d',fg='#e2e8f0',font=('Consolas',size),justify='left');x.pack(pady=2);return x
     label('BIOBUTTERFLY / VIRTUAL SERVO DYNAMICS V3',18)
     status=label('UNKNOWN');inputs=label('INPUT UNKNOWN');detail=label('');log=label('')
-    profile_label=label('')
+    profile_label=label('RUNNING: '+profile_display(profile))
     wing=tk.Canvas(root,bg='#172c40',height=250,highlightthickness=0);wing.pack(fill='both',expand=True,padx=10)
     plot=tk.Canvas(root,bg='#172c40',height=220,highlightthickness=0);plot.pack(fill='both',expand=True,padx=10,pady=6)
     chart=tk.StringVar(value='Angle')
@@ -187,9 +196,10 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
             settings_window.lift();return
         win=settings_window=tk.Toplevel(root);win.title('Simulation settings — host only')
         tk.Label(win,text='ASSUMED model parameters. Apply only with fresh RX non-ACTIVE state.').grid(row=0,column=0,columnspan=3,padx=8,pady=8)
-        values={}
+        values={};variables={}
         def entry(row,key,value,column=1):
-            e=tk.Entry(win,name=key,width=12);e.insert(0,str(value));e.grid(row=row,column=column,padx=5,pady=2);values[key]=e
+            v=variables[key]=tk.StringVar(win,value=str(value))
+            e=tk.Entry(win,name=key,width=12,textvariable=v);e.grid(row=row,column=column,padx=5,pady=2);values[key]=e
         wave=tk.StringVar(win,value=profile.wave);fixed=tk.BooleanVar(win,value=profile.fixed)
         tk.Label(win,text='Waveform').grid(row=1,column=0,sticky='w');tk.OptionMenu(win,wave,'triangle','sine').grid(row=1,column=1)
         tk.Checkbutton(win,text='Fixed amplitude',variable=fixed).grid(row=1,column=2)
@@ -202,35 +212,55 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         algorithm=tk.StringVar(win,value='flutter' if isinstance(profile,FlutterProfile) else 'legacy')
         envelope=tk.StringVar(win,value=getattr(profile,'envelope','demo'))
         flight=tk.StringVar(win,value=getattr(profile,'flight_profile','Cruise'))
-        for row,name,var,choices in ((13,'Algorithm',algorithm,('legacy','flutter')),(14,'Virtual envelope',envelope,tuple(ENVELOPES)),(15,'Flight profile',flight,tuple(PRESETS))):
-            tk.Label(win,text=name).grid(row=row,column=0,sticky='w');tk.OptionMenu(win,var,*choices).grid(row=row,column=1)
         for row,key,default in ((16,'boost',.12),(17,'pitch',90.),(18,'frequency_cap',4.),(19,'steering_trim',0.)):
             tk.Label(win,text=key).grid(row=row,column=0,sticky='w');entry(row,key,getattr(profile,key,default))
-        def load_preset():
-            q=preset(flight.get(),envelope.get())
-            algorithm.set('flutter');wave.set(q.wave);fixed.set(q.fixed)
-            for key in ('upper','lower','gain','boost','pitch','frequency_cap','steering_trim'):
-                e=values[key];e.delete(0,'end');e.insert(0,str(getattr(q,key)))
-        tk.Button(win,text='Load FLUTTER preset',command=load_preset).grid(row=15,column=2)
-        def load_legacy():
-            q=Profile();algorithm.set('legacy');envelope.set('demo');wave.set(q.wave);fixed.set(q.fixed)
-            for key in ('upper','lower','gain'):
-                e=values[key];e.delete(0,'end');e.insert(0,str(getattr(q,key)))
-        tk.Button(win,text='Load Legacy defaults',command=load_legacy).grid(row=13,column=2)
         feedback=tk.Label(win,name='feedback',text='',wraplength=480,justify='left');feedback.grid(row=12,column=0,columnspan=3,pady=5)
+        running=tk.Label(win,name='running_profile',wraplength=480,justify='left');running.grid(row=20,column=0,columnspan=3,sticky='w')
+        pending=tk.Label(win,name='pending_profile',wraplength=480,justify='left');pending.grid(row=21,column=0,columnspan=3,sticky='w')
+        loading=False
+        def draft():
+            def servo(side):return Servo(**{key:(int if key=='delay_ms' else float)(values[side+'_'+key].get()) for key in ('trim','tau','delay_ms','speed','deadband')})
+            args=(wave.get(),fixed.get(),*[float(values[k].get()) for k in ('upper','lower','gain')],servo('left'),servo('right'))
+            if algorithm.get()=='flutter':
+                return FlutterProfile(*args,envelope.get(),flight.get(),*[float(values[k].get()) for k in ('boost','frequency_cap','pitch','steering_trim')])
+            if envelope.get()!='demo':raise ValueError('Legacy requires demo envelope')
+            return Profile(*args)
+        def refresh(*_,clear=True):
+            if loading:return
+            running.config(text='RUNNING: '+profile_display(profile))
+            try:
+                q=draft();pending.config(text=('SELECTED (not applied): ' if q!=profile else 'SELECTED (applied): ')+profile_display(q))
+            except (ValueError,TypeError):pending.config(text='SELECTED: invalid parameters (not applied)')
+            if clear:feedback.config(text='')
+        def load_selected(*_):
+            nonlocal loading
+            loading=True
+            try:
+                if algorithm.get()=='legacy':
+                    envelope.set('demo');q=Profile();keys=('upper','lower','gain')
+                else:
+                    q=preset(flight.get(),envelope.get());keys=('upper','lower','gain','boost','frequency_cap','pitch','steering_trim')
+                wave.set(q.wave);fixed.set(q.fixed)
+                for key in keys:variables[key].set(str(getattr(q,key)))
+            finally:loading=False
+            refresh()
+        def choose_flight(*_):
+            algorithm.set('flutter');load_selected()
+        def choose_envelope(*_):
+            if envelope.get()!='demo':algorithm.set('flutter')
+            load_selected()
+        for row,name,var,choices,callback in ((13,'Algorithm',algorithm,('legacy','flutter'),load_selected),(14,'Virtual envelope',envelope,tuple(ENVELOPES),choose_envelope),(15,'Flight profile',flight,tuple(PRESETS),choose_flight)):
+            tk.Label(win,text=name).grid(row=row,column=0,sticky='w');tk.OptionMenu(win,var,*choices,command=callback).grid(row=row,column=1)
+        tk.Label(win,text='Selecting a preset loads motion defaults. Servo dynamics/trim retained.',wraplength=480).grid(row=22,column=0,columnspan=3)
+        for v in (wave,fixed,*variables.values()):v.trace_add('write',refresh)
+        refresh()
         def apply():
             nonlocal model,profile,rec,last_state,last_key,stamp,last_log
             now=time.monotonic();d=obs.stream.view(now)
             if h is None or d is None or d['build']!=BUILD or d['mode']==3 or model.active:
                 feedback.config(text='REJECTED: fresh non-ACTIVE RX state required');return
             try:
-                def servo(side):return Servo(**{key:(int if key=='delay_ms' else float)(values[side+'_'+key].get()) for key in ('trim','tau','delay_ms','speed','deadband')})
-                args=(wave.get(),fixed.get(),*[float(values[k].get()) for k in ('upper','lower','gain')],servo('left'),servo('right'))
-                if algorithm.get()=='flutter':
-                    candidate=FlutterProfile(*args,envelope.get(),flight.get(),*[float(values[k].get()) for k in ('boost','frequency_cap','pitch','steering_trim')])
-                else:
-                    if envelope.get()!='demo':raise ValueError('Legacy requires demo envelope')
-                    candidate=Profile(*args)
+                candidate=draft()
                 lo,hi=ENVELOPES[getattr(candidate,'envelope','demo')][:2]
                 if any(not lo<=p.angle<=hi for p in model.plants):raise ValueError('Residual angle outside new virtual envelope; restart App for new scenario')
             except (ValueError,TypeError) as e:
@@ -253,7 +283,9 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
             model,profile,rec=replacement,candidate,next_rec
             history.clear();last_state=last_key=stamp=None;last_log=-1.
             rec.record(now-start,'PROFILE_APPLIED',None,model.snapshot())
-            feedback.config(text='APPLIED: new host-only evidence segment; no RX command')
+            refresh(clear=False)
+            profile_label.config(text='RUNNING: '+profile_display(profile))
+            feedback.config(text='APPLIED: '+profile_display(profile)+'; new evidence segment; no RX command')
         tk.Button(win,text='Apply simulation profile',command=apply).grid(row=11,column=0,columnspan=3,pady=5)
     tk.Button(root,text='Simulation settings',command=open_settings).pack()
     def tick():
@@ -296,7 +328,7 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         last_state=state
         status.config(text=f'RX USB {state} | TX RF UNKNOWN' if d is None else f"RX USB LIVE | TX RF {'HEALTHY' if d['radio'] and d['valid'] else 'UNCONFIRMED'} | {MODES[d['mode']]} | {REASONS[d['reason']]} | session {d['session']} gen {d['generation']} | age {d['age']} ms")
         inputs.config(text='INPUT UNKNOWN' if d is None or not d['valid'] else ' '.join(f'{k.upper()} {d[k]:+5}' for k in AXES)+' | '+ ' '.join(f"{k}:{int(bool(d['buttons']&(1<<i)))}" for i,k in enumerate(BUTTONS)))
-        profile_label.config(text=f"{'V3-FLUTTER' if isinstance(profile,FlutterProfile) else 'V3 Legacy'} | {getattr(profile,'flight_profile','legacy')} | VIRTUAL {getattr(profile,'envelope','demo')} | {getattr(profile,'wave','triangle')}")
+        profile_label.config(text='RUNNING: '+profile_display(profile))
         detail.config(text=f"{m['model_state']} | {m['flap_hz']:.2f} Hz | PWM L/R {m['left_pwm_us']}/{m['right_pwm_us']} us | "+('RATE LIMIT ' if m['left_rate_limited'] or m['right_rate_limited'] else '')+('TRAVEL LIMIT' if m['left_travel_limited'] or m['right_travel_limited'] else ''))
         detail.config(text=detail.cget('text')+' | '+('DEMAND > SPEED (since activation)' if m['left_demand_exceeds_speed'] or m['right_demand_exceeds_speed'] else ''))
         log.config(text='Recording unavailable' if rec is None else f"Rows {rec.rows} | "+(rec.error or ('LIMIT' if rec.rows>=LIMIT else 'ZIP on close')))
