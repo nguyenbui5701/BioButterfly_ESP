@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import mkdtemp
 from virtual_butterfly import Stream
+from pwm_preview import Preview, PWM_FIELDS, CENTER_US, DEMO_AMPLITUDE_US, draw_scope
 
 BUILD = 'ed5fa54cd0ce288271bbfa07cab655c532048e54'
 MODES = ('BOOTING', 'DISARMED', 'ARMED_IDLE', 'ACTIVE', 'FAILSAFE_STOP', 'FAULT_LATCHED')
@@ -86,10 +87,10 @@ class Recorder:
         self.error = None
         self.closed = False
         self.f = (self.folder/'observations.csv').open('x', newline='', encoding='utf-8')
-        self.csv = csv.DictWriter(self.f, fieldnames=('utc','elapsed_s','event',*FIELDS))
+        self.csv = csv.DictWriter(self.f, fieldnames=('utc','elapsed_s','event',*FIELDS,*PWM_FIELDS))
         self.csv.writeheader()
 
-    def record(self, event, d=None):
+    def record(self, event, d=None, pwm=None):
         if self.closed or self.error or self.rows >= LIMIT:
             return
         now = time.monotonic()
@@ -97,6 +98,8 @@ class Recorder:
             row = dict(utc=datetime.now(timezone.utc).isoformat(), elapsed_s=round(now-self.start, 3), event=event)
             if d is not None:
                 row.update({k:d[k] for k in FIELDS})
+                if pwm is not None:
+                    row.update({k:pwm[k] for k in PWM_FIELDS})
             self.csv.writerow(row)
             self.rows += 1
             self.events[event] = self.events.get(event, 0)+1
@@ -112,12 +115,12 @@ class Recorder:
         except (OSError, ValueError) as exc:
             self.error = type(exc).__name__
 
-    def observe(self, status, d, new):
+    def observe(self, status, d, new, pwm=None):
         if status != self.last_state:
             self.record(status)
             self.last_state = status
         if new and d is not None:
-            self.record('SAMPLE', d)
+            self.record('SAMPLE', d, pwm)
 
     def finish(self):
         if self.closed:
@@ -128,6 +131,7 @@ class Recorder:
                        elapsed_s=round(time.monotonic()-self.start,3), rows=self.rows, samples=self.samples,
                        events=self.events, modes=self.modes, max_observed_age_ms=self.max_age,
                        recording_limit=LIMIT, truncated=self.rows>=LIMIT, error=self.error,
+                       pwm_model='Host-only 333 Hz / 1520 us reference; +/-200 us demo amplitude; not measured PWM or approved travel.',
                        limitation='Host observations only; not RF delivery, continuous ARM, STOP latency or firmware safety qualification.')
         (self.folder/'summary.json').write_text(json.dumps(summary,indent=2)+'\n',encoding='utf-8')
         archive = self.folder.with_suffix('.zip')
@@ -146,13 +150,14 @@ def main():
     import tkinter as tk
     from tkinter import ttk
     root = tk.Tk()
-    root.title('BioButterfly V2 | RX virtual only')
-    root.geometry('850x670')
-    root.minsize(760,620)
+    root.title('BioButterfly V2 | RX virtual + PWM preview')
+    root.geometry('980x800')
+    root.minsize(820,720)
     root.configure(bg='#101e2d')
     style = ttk.Style(root)
     style.configure('TProgressbar', thickness=12)
     obs = Observation()
+    preview = Preview()
     try:
         rec = Recorder(args.out,args.port)
     except OSError as exc:
@@ -160,8 +165,6 @@ def main():
         print('Recording unavailable:',type(exc).__name__,flush=True)
     h = None
     last_open = -10.0
-    phase = 0.0
-    last_tick = time.monotonic()
     def label(parent, text='', size=12, color='#cbd5e1', **kw):
         return tk.Label(parent,text=text,font=('Segoe UI',size),bg='#101e2d',fg=color,**kw)
     label(root,'BIOBUTTERFLY  /  V2',21,'#e2e8f0').pack(pady=(10,1))
@@ -187,12 +190,14 @@ def main():
     arm=label(root,'ARM: wait for valid neutral input',11);arm.pack()
     armbar=ttk.Progressbar(root,maximum=1500);armbar.pack(fill='x',padx=35,pady=3)
     output=label(root,'Requested -- / Effective --',12);output.pack()
+    pwmtext=label(root,'PWM PREVIEW — UNKNOWN',11);pwmtext.pack()
+    scope=tk.Canvas(root,height=109,bg='#172c40',highlightthickness=0);scope.pack(fill='x',padx=14,pady=3)
     logstatus=label(root,'Recording...',10);logstatus.pack(pady=3)
     label(root,'USB-only / virtual illustration — not flight simulation / no commands to RX',10).pack(pady=(0,8))
 
     def tick():
-        nonlocal h,last_open,phase,last_tick
-        now=time.monotonic();dt=min(.1,max(0,now-last_tick));last_tick=now
+        nonlocal h,last_open
+        now=time.monotonic()
         if h is None and now-last_open>=1:
             last_open=now
             candidate=None
@@ -212,7 +217,10 @@ def main():
                 except OSError:pass
                 h=None;obs.reset()
         state='DISCONNECTED' if h is None else 'UNKNOWN / STALE' if d is None else 'LIVE'
-        if rec:rec.observe(state,d,new)
+        pwm=preview.update(d,now)
+        if rec:rec.observe(state,d,new,pwm)
+        pwmtext.config(text=f"PWM PREVIEW ONLY | L {pwm['sim_left_us']} us / R {pwm['sim_right_us']} us | flap {pwm['sim_flap_hz']:.2f} Hz" if pwm['sim_pwm_state']=='SIM_ACTIVE' else "PWM PREVIEW ONLY | "+pwm['sim_pwm_state']+" — no pulse")
+        draw_scope(scope,pwm)
         valid=d is not None and d['valid']
         if d is None:
             status.config(text=state,fg='#fbbf24');detail.config(text=args.port+' | no fresh RX sample')
@@ -243,11 +251,11 @@ def main():
         if rec:logstatus.config(text=f'Samples saved: {rec.samples} | '+('RECORDING ERROR' if rec.error else 'LIMIT REACHED' if rec.rows>=LIMIT else 'auto-export ZIP on exit'))
         else:logstatus.config(text='Recording unavailable — viewer only')
         canvas.delete('all');w=max(1,canvas.winfo_width());height=max(1,canvas.winfo_height())
-        enabled=d is not None and bool(d['enable'])
-        if enabled:phase+=(2+12*d['et']/1000)*dt
-        cx=w/2+(d['es']/1000*w*.12 if enabled else 0);cy=height*.48
-        span=min(w*.39,height*.45)*(.45+.55*abs(math.cos(phase)) if enabled else .85)
+        enabled=pwm['sim_pwm_state']=='SIM_ACTIVE'
+        cx=w/2;cy=height*.48
         for side in (-1,1):
+            pulse=pwm['sim_left_us' if side<0 else 'sim_right_us']
+            span=min(w*.39,height*.45)*(.65+.25*(-side)*(pulse-CENTER_US)/DEMO_AMPLITUDE_US if enabled else .65)
             for y,scale,col in ((-.18,1,'#32b8c6'),(.20,.72,'#17849b')):
                 x=cx+side*span*scale;yy=cy+y*height
                 canvas.create_polygon(cx,cy,x,yy-height*.15,x,yy+height*.10,cx+side*12,cy+height*.08,smooth=True,fill=col,outline='#9ce7e8',width=2)
