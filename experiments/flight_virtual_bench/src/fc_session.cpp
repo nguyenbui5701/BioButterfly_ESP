@@ -38,7 +38,7 @@ bool Rx::begin(uint32_t now,bool bench_only){
     if(!bench_only||!key_valid(key_)||phase_!=Phase::closed||kernel_.state().session||kernel_.state().mode==fc::Mode::FAULT_LATCHED||used_==history_max)return false;
     bench_=true;health_=fc::Health{};health_.power_valid=health_.power_healthy=health_.actuator_config=true;phase_=Phase::hello;phase_since_=now;return true;
 }
-bool Rx::end(uint32_t now){if(!service(now,ServiceKind::invalidate))return false;kernel_.invalidate(now,health_);phase_=Phase::closed;tn_={};rn_={};sid_=state_seq_=0;first_=false;bench_=false;health_=fc::Health{};serviced(now);const auto f=kernel_.state();return f.session==0&&!f.virtual_enable&&!f.effective_throttle&&!f.effective_steer;}
+bool Rx::end(uint32_t now){if(!service(now,ServiceKind::invalidate))return false;kernel_.invalidate(now,health_);phase_=Phase::closed;tn_={};rn_={};sid_=state_seq_=0;first_=false;stop_link_.reset();bench_=false;health_=fc::Health{};serviced(now);const auto f=kernel_.state();return f.session==0&&!f.virtual_enable&&!f.effective_throttle&&!f.effective_steer;}
 bool Rx::fault(uint32_t now){if(!service(now,ServiceKind::fault))return false;health_.external_fault=true;kernel_.tick(now,health_);serviced(now);return kernel_.state().mode==fc::Mode::FAULT_LATCHED;}
 void Rx::transport_fault(uint32_t now){if(!service(now,ServiceKind::fault))return;health_.transport_fault=true;kernel_.tick(now,health_);serviced(now);}
 bool Rx::restore_mock(uint32_t now){if(!service(now,ServiceKind::restore))return false;health_.external_fault=false;kernel_.tick(now,health_);serviced(now);return true;}
@@ -48,7 +48,10 @@ void Rx::expire(uint32_t now){
     // Ordinary operational loss is retired only AFTER actual kernel service
     // has produced safe output. Never automatically retire a fault latch.
     if(operational_&&f.mode==fc::Mode::FAULT_LATCHED)return;
-    const bool stale_safe=operational_&&phase_==Phase::ready&&first_&&f.age_ms>=state_ms&&
+    // STOP does not refresh the frozen kernel's accepted-CONTROL clock.
+    // Only verified fresh STOP traffic can retain an already safe binding.
+    const bool held_stop=f.mode==fc::Mode::FAILSAFE_STOP&&f.reason==fc::Reason::stop&&stop_link_.recent(now,state_ms);
+    const bool stale_safe=operational_&&phase_==Phase::ready&&first_&&f.age_ms>=state_ms&&!held_stop&&
         f.mode!=fc::Mode::ACTIVE&&f.mode!=fc::Mode::ARMED_IDLE&&!f.virtual_enable&&!f.effective_throttle&&!f.effective_steer;
     if(stale_safe||(phase_==Phase::hello&&elapsed(now,phase_since_,admission_ms))||(phase_==Phase::confirm&&elapsed(now,phase_since_,handshake_ms))||(phase_==Phase::ready&&!first_&&elapsed(now,phase_since_,handshake_ms)))end(now);
 }
@@ -65,7 +68,7 @@ bool Rx::confirm(const Packet& p,uint32_t now,Response& response){
     if(epoch_==UINT64_MAX){end(now);return false;}
     if(!service(now,ServiceKind::provision))return false;
     if(!kernel_.provision(++epoch_,sid_,tx_,now,health_)){serviced(now);end(now);return false;}
-    phase_=Phase::ready;phase_since_=now;first_=false;state_seq_=0;serviced(now);if(!reply(Kind::READY,response)){if(operational_)fault(now);else end(now);return false;}return true;
+    phase_=Phase::ready;phase_since_=now;first_=false;stop_link_.reset();state_seq_=0;serviced(now);if(!reply(Kind::READY,response)){if(operational_)fault(now);else end(now);return false;}return true;
 }
 void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow,BatchReport& result){
     result.response=Response{};result.count=0;result.stop=false;result.stop_latency=0;result.stop_safe_ms=0;result.stop_wire=Wire{};clock(now);
@@ -110,10 +113,19 @@ void Rx::step_into(uint32_t now,const Queued* events,std::size_t n,bool overflow
             // Do not run ordinary controls before a current-pair STOP, even with stale gen/seq.
             fc::Event e{p.body.data(),28,tx_.data(),events[j].ms,epoch_,events[j].stamp.generation};
             const uint32_t latency=now-events[j].ms;
+            const auto before_stop=kernel_.state();
+            const bool fresh_candidate=operational_&&first_&&events[j].stamp.epoch==epoch_&&
+                events[j].stamp.generation==before_stop.generation&&p.generation==before_stop.generation;
             if(latency>stop_ms)health_.transport_fault=true;
             bool ok=service(now,ServiceKind::batch);
             if(ok){
                 kernel_.batch(now,health_,&e,1);serviced(now);
+                const auto safe=kernel_.state();
+                const bool safe_stop=safe.mode==fc::Mode::FAILSAFE_STOP&&safe.reason==fc::Reason::stop&&
+                    !safe.virtual_enable&&!safe.effective_throttle&&!safe.effective_steer;
+                // Stale-generation/replayed STOP still dominates, as before,
+                // but never renews the separate session-retention proof.
+                stop_link_.observe(now,events[j].ms,p.seq,before_stop.last_seq,fresh_candidate&&safe_stop,stop_ms);
                 result.stop_safe_ms=service_safe_ms_;result.stop=true;result.stop_wire=events[j].wire;result.stop_latency=latency;
             }
             for(std::size_t k=0;k<j;++k)if(admitted[k])record(k,packets[k],Decision::suppressed);
@@ -206,7 +218,13 @@ bool Tx::receive(uint32_t now,uint32_t arrival,const uint8_t* b,std::size_t n,co
 bool Tx::control(uint32_t now,const gp::Frame& actual,Wire& w){
     tick(now);if(phase_!=Phase::ready)return false;
     const bool stop=(actual.buttons&8u)!=0;
-    if(!stop&&(!fresh(now)||(neutral_required_&&!neutral(actual))))return false;
+    // A fresh authenticated STOP state has zero authority to move.
+    // Forward actual physical samples during STOP recovery even if nonneutral;
+    // the frozen RX kernel still requires continuous released-neutral, then B1.
+    // Never grant this exception for stale STATE, timeout or a fault.
+    const bool recovering_stop=operational_&&latest_.mode==4&&latest_.reason==6&&
+        !latest_.enable&&!latest_.effective_throttle&&!latest_.effective_steer;
+    if(!stop&&(!fresh(now)||(neutral_required_&&!neutral(actual)&&!recovering_stop)))return false;
     if(seq_==UINT32_MAX){end();return false;}
     gp::Frame f=actual;f.session=sid_;f.seq=seq_+1;fc::Input checked;if(!fc::map_input(f,now,checked))return false;
     Packet p=make(Kind::CONTROL,tn_,rn_,sid_,generation_);p.seq=f.seq;gp::Wire bytes{};gp::encode(f,bytes);std::copy(bytes,bytes+28,p.body.begin());if(!seal(p,Role::TX,tx_,rx_,key_,w)){if(operational_)internal_fault_=true;return false;}

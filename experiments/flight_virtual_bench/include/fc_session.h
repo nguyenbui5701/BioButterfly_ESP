@@ -4,6 +4,7 @@
 #include "obs_service.h"
 #include "obs_auth.h"
 #include "obs_ingress.h"
+#include "fcf_stop_link.h"
 #include <array>
 namespace fcl {
 constexpr uint32_t admission_ms=10000, handshake_ms=2000, state_ms=450, tick_ms=10, stop_ms=50;
@@ -36,6 +37,7 @@ class Rx {
     using Observer=void (*)(void*,const fc::FC_STATE_V1&,const fc::FC_STATE_V1&,uint32_t,uint32_t);
     Observer observer_=nullptr; ServiceClock::Clock ms_clock_=nullptr; void* observer_ctx_=nullptr;
     Phase phase_=Phase::closed; Nonce tn_{},rn_{}; uint32_t sid_=0,phase_since_=0,state_seq_=0,last_tick_=0,max_tick_=0;
+    fcf::StopLinkProof stop_link_{};
     uint64_t epoch_=0; bool tick_set_=false,first_=false,bench_=false,operational_=false;
     std::array<Nonce,history_max> tx_history_{},rx_history_{}; std::array<uint32_t,history_max> sid_history_{}; std::size_t used_=0; std::array<Packet,queue_max> work_{}; std::array<bool,queue_max> admitted_{};
     bool current(const Packet&) const; bool reply(Kind,Response&); void expire(uint32_t); void clock(uint32_t); bool challenge(const Packet&,uint32_t,Response&); bool confirm(const Packet&,uint32_t,Response&);

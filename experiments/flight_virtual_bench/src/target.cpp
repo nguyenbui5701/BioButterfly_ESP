@@ -104,9 +104,10 @@ void vco_writer(void*){
             unsigned off=0;
             while(off<item.len&&vco_enabled.load()){
                 const unsigned n=std::min<unsigned>(64,item.len-off);
-                // Never wait in the owner/kernel loop. Only this low-priority
-                // observer task touches RX serial TX in operational mode.
-                if(Serial.availableForWrite()<int(n))break;
+                // One bounded attempt per chunk, only in this low-priority
+                // worker (SDK TX timeout=1ms). Do not pre-gate on free space:
+                // HWCDC::write handles disconnected FIFO replacement/flush.
+                // A full ring must not permanently prevent those recovery calls.
                 auto sent_now=Serial.write(reinterpret_cast<const uint8_t*>(item.bytes+off),n);
                 if(sent_now>n)break;
                 off+=unsigned(sent_now);
