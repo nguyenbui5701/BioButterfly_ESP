@@ -83,6 +83,7 @@ def replay(path,out,profile):
     previous=None
     stamp=None
     t=0.
+    obs=Observation(BUILD)
     try:
         for n,row in enumerate(read_rows(path)):
             if n>=LIMIT: raise ValueError('input row limit')
@@ -91,7 +92,7 @@ def replay(path,out,profile):
             # Advance only with prior admitted observations, never future samples.
             while t+.025<now-1e-9:
                 t+=.025
-                d=last if stamp is not None and t-stamp<min(.5,(450-last['age'])/1000 if last['valid'] or last['mode'] in (2,3) else .5) else None
+                d,_=obs.read(b'',t)
                 model.update(d,t)
                 # Bounded output at observed events only; integrator is 1ms.
                 if now-t>1 and d is None: t=now-.025; break
@@ -101,13 +102,18 @@ def replay(path,out,profile):
                 if d['build']!=BUILD: raise ValueError('wrong replay build')
                 if previous and (d['boot'],d['build'])==(previous['boot'],previous['build']) and (d['sample']<=previous['sample'] or not 0<((d['ms']-previous['ms'])&0xffffffff)<0x80000000): raise ValueError('replayed sample')
                 previous=last=d;stamp=now
-                result=model.update(d,now,True)
+                # Reconstruct an observation, not original authenticated wire evidence.
+                body=('VCO1,'+','.join(row[k] for k in FIELDS)).encode('ascii')
+                observed,new=obs.read(body+b','+format(zlib.crc32(body),'08x').encode('ascii')+b'\n',now)
+                result=model.update(observed,now,new)
                 rec.record(now,event,d,result,stamp,row)
             elif event in ('UNKNOWN / STALE','DISCONNECTED') or event.startswith('RX_STOP_REASON_'):
                 last=stamp=None
+                obs.reset()
                 rec.record(now,event,None,model.update(None,now))
             else:
-                rec.record(now,event,None,model.snapshot(),stamp)
+                observed,new=obs.read(b'',now)
+                rec.record(now,event,None,model.update(observed,now,new),stamp)
             t=now
     except Exception as e:
         rec.error=type(e).__name__
@@ -154,6 +160,7 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
     chart=tk.StringVar(value='Angle')
     tk.OptionMenu(root,chart,'Angle','PWM','Speed','Error').pack()
     label('MODEL ONLY | grey target, cyan modeled left, amber modeled right | no real PWM')
+    label('REFERENCE: 333Hz / 750deg/s at 7.4V | ASSUMED: travel, dynamics and geometry | MEASURED: none',10)
     obs=Observation(BUILD);model=Model(profile);history=deque(maxlen=180)
     start=time.monotonic();h=None;last_open=-10.;last_state=None;last_key=None;stamp=None;last_log=-1.
     try: rec=Evidence(out,profile,'live read-only VCO1')
@@ -185,24 +192,25 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         if rec:
             if state!=last_state: rec.record(t,state,None,m,stamp)
             if new and d is not None:
-                key=(d['boot'],d['session'],d['mode'],d['reason'])
+                key=(d['boot'],d['session'],d['generation'],d['mode'],d['reason'])
                 if key!=last_key:
-                    if last_key and key[:2]!=last_key[:2]: rec.record(t,'RX_IDENTITY_CHANGED',None,m,stamp)
+                    if last_key and key[:3]!=last_key[:3]: rec.record(t,'RX_IDENTITY_CHANGED',None,m,stamp)
                     if d['mode']==4: rec.record(t,'RX_STOP_REASON_'+REASONS[d['reason']],None,m,stamp)
                     if d['reason']==14: rec.record(t,'RX_RECOVERED',None,m,stamp)
                 last_key=key;rec.record(t,'SAMPLE',d,m,stamp)
             elif t-last_log>=.1: rec.record(t,'MODEL',None,m,stamp);last_log=t
         last_state=state
-        status.config(text=state if d is None else f"{MODES[d['mode']]} | {REASONS[d['reason']]} | session {d['session']} | age {d['age']} ms")
-        inputs.config(text='INPUT UNKNOWN' if d is None or not d['valid'] else ' '.join(f'{k.upper()} {d[k]:+5}' for k in AXES)+' | '+ ' '.join(k for i,k in enumerate(BUTTONS) if d['buttons']&(1<<i)))
+        status.config(text=f'RX USB {state} | TX RF UNKNOWN' if d is None else f"RX USB LIVE | TX RF {'HEALTHY' if d['radio'] and d['valid'] else 'UNCONFIRMED'} | {MODES[d['mode']]} | {REASONS[d['reason']]} | session {d['session']} gen {d['generation']} | age {d['age']} ms")
+        inputs.config(text='INPUT UNKNOWN' if d is None or not d['valid'] else ' '.join(f'{k.upper()} {d[k]:+5}' for k in AXES)+' | '+ ' '.join(f"{k}:{int(bool(d['buttons']&(1<<i)))}" for i,k in enumerate(BUTTONS)))
         detail.config(text=f"{m['model_state']} | {m['flap_hz']:.2f} Hz | PWM L/R {m['left_pwm_us']}/{m['right_pwm_us']} us | "+('LIMIT' if m['left_limited'] or m['right_limited'] else ''))
+        detail.config(text=detail.cget('text')+' | '+('DEMAND > SPEED (since activation)' if m['left_demand_exceeds_speed'] or m['right_demand_exceeds_speed'] else ''))
         log.config(text='Recording unavailable' if rec is None else f"Rows {rec.rows} | "+(rec.error or ('LIMIT' if rec.rows>=LIMIT else 'ZIP on close')))
         wing.delete('all');w=max(1,wing.winfo_width());hh=max(1,wing.winfo_height());cx=w/2;cy=hh*.48
         for side,k,color in [(-1,'left','#5eead4'),(1,'right','#fbbf24')]:
             angle=m[k+'_angle_deg'];q=math.radians(-side*angle);length=min(w*.34,hh*.8);x=cx+side*30;hx=x+side*45*math.cos(q);hy=cy-45*math.sin(q);tipx=x+side*length*math.cos(q);tipy=cy-length*math.sin(q)
             wing.create_polygon(hx,hy,tipx,tipy-hh*.25,tipx,tipy+hh*.18,hx,hy+15,fill=color,stipple='gray50',outline=color,width=2)
             wing.create_rectangle(x-17,cy-12,x+17,cy+12,fill='#64748b');wing.create_oval(x-5,cy-5,x+5,cy+5,fill='#ffffff');wing.create_line(x,cy,hx,hy,fill='#eab308',width=5)
-            wing.create_text(w*(.25 if side<0 else .75),hh-24,fill=color,text=f"{k.upper()} {angle:+.1f} deg | {m[k+'_speed_deg_s']:+.0f} deg/s")
+            wing.create_text(w*(.25 if side<0 else .75),hh-24,fill=color,text=f"{k.upper()} actual {angle:+.1f}° | target {m[k+'_target_deg'] if m[k+'_target_deg'] is None else round(m[k+'_target_deg'],1)}° | {m[k+'_speed_deg_s']:+.0f}°/s")
         wing.create_text(cx,12,fill='#e2e8f0',text='Rigid horn / wing schematic (assumed geometry)')
         history.append((t,m));plot.delete('all');w=max(1,plot.winfo_width());hh=max(1,plot.winfo_height())
         for j,(k,color) in enumerate([('left','#5eead4'),('right','#fbbf24')]):

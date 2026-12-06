@@ -62,6 +62,35 @@ class Tests(unittest.TestCase):
     def test_scheduler(self):
         m=Model();m.update(sample(),0,True);m.update(sample(2),.01,True);self.assertTrue(m.active)
         self.assertIsNone(m.update(sample(2),.2)['left_pwm_us']);self.assertIsNone(m.update(sample(2),.21)['left_pwm_us']);self.assertIsNotNone(m.update(sample(3),.22,True)['left_pwm_us'])
+    def test_carrier_exact_count(self):
+        m=Model();m.update(sample(),0,True);m.update(sample(2),.001,True)
+        self.assertEqual(m.frame_count,1)
+        for n in range(1,1001):
+            m.step(sample(2))
+            self.assertEqual(m.frame_count,1+n*333//1000)
+        self.assertEqual(m.model_steps,1000)
+
+    def test_no_synthetic_time_and_stale(self):
+        m=Model();m.update(sample(),0,True);r=m.update(sample(2,age=400),.01,True)
+        self.assertEqual(r['model_elapsed_s'],0)
+        self.assertIsNotNone(r['left_pwm_us'])
+        self.assertIsNone(m.update(sample(2,age=400),.061)['left_pwm_us'])
+        self.assertIsNone(m.update(sample(2,age=400),.07,True)['left_pwm_us'])
+        self.assertIsNotNone(m.update(sample(3),.08,True)['left_pwm_us'])
+
+    def test_duplicate_cannot_refresh_clock(self):
+        m=Model();m.update(sample(),0,True);m.update(sample(2),.01,True)
+        for n in range(1,5): m.update(sample(2),.01+n*.09,True)
+        self.assertIsNone(m.update(sample(2),.46,True)['left_pwm_us'])
+
+    def test_phase_continuity_and_transient_demand(self):
+        m=Model(Profile(fixed=False));m.update(sample(),0,True);m.update(sample(2),.01,True)
+        for n in range(1,151): m.step(sample(2))
+        old=m.phase
+        m.step(sample(3,et=1000,es=1000))
+        self.assertAlmostEqual((m.phase-old)%1,4*DT)
+        self.assertTrue(all(math.isfinite(v) for v in m.demand))
+
     def test_observation(self):
         o=Observation(BUILD);self.assertIsNone(o.read(wire(1),0)[0]);self.assertTrue(o.read(wire(2),.1)[1]);self.assertIsNone(o.read(b'',.6)[0]);self.assertIsNone(o.read(wire(3,build='a'*40),.7)[0])
     def test_replay(self):

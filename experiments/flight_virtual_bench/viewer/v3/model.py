@@ -94,6 +94,9 @@ class Model:
         self.identity=None
         self.blocked=None
         self.last=None
+        self.observed_at=None
+        self.accepted_token=None
+        self.model_steps=0
         self.remainder=0.
         self.disable()
 
@@ -105,7 +108,13 @@ class Model:
         self.targets=[None,None]
         self.pulses=[None,None]
         self.saturation=[False,False]
+        self.rate_limited=[False,False]
+        self.travel_limited=[False,False]
         self.demand=[0.,0.]
+        self.peak_demand=[0.,0.]
+        self.frame_count=0
+        self.observed_at=None
+        self.accepted_token=None
         for p in self.plants: p.reset()
 
     def step(self,d):
@@ -122,18 +131,33 @@ class Model:
         # Common scale preserves differential ratio when a travel limit binds.
         scale=min([1]+[l/a for l,a in zip(limits,desired) if a>0])
         amps=[a*scale for a in desired]
+        previous=self.targets
         self.targets=[centers[0]+amps[0]*w,centers[1]-amps[1]*w]
-        # Instantaneous waveform-only derivative, not ramp/steer derivative.
+        # Sampled demand includes input/activation transients as well as wave motion.
         slope=4 if self.p.wave=='triangle' else math.tau*abs(math.cos(math.tau*self.phase))
-        self.demand=[a*slope*self.frequency for a in amps]
-        self.carrier+=HZ*DT
-        if self.pulses[0] is None or self.carrier>=1:
-            self.carrier%=1
+        self.demand=[max(a*slope*self.frequency,abs(target-old)/DT if old is not None else 0.)
+                     for a,target,old in zip(amps,self.targets,previous)]
+        self.peak_demand=[max(a,b) for a,b in zip(self.peak_demand,self.demand)]
+        # Integer millisecond accumulator: 333 frames per 1000 elapsed steps.
+        # The activation frame is at t=0, not an extra elapsed integration tick.
+        self.carrier+=HZ
+        if self.carrier>=1000:
+            self.carrier-=1000
             self.pulses=[pulse(a) for a in self.targets]
-        self.saturation=[p.step(angle_from_pulse(us)) or scale<1 for p,us in zip(self.plants,self.pulses)]
+            self.frame_count+=1
+        self.rate_limited=[p.step(angle_from_pulse(us)) for p,us in zip(self.plants,self.pulses)]
+        self.travel_limited=[scale<1]*2
+        self.saturation=[r or q for r,q in zip(self.rate_limited,self.travel_limited)]
+        self.model_steps+=1
+
+    @staticmethod
+    def horizon(d):
+        return min(.5,(450-d['age'])/1000)
 
     def update(self,d,now,new=False):
-        if not math.isfinite(now): raise ValueError('clock')
+        if not math.isfinite(now):
+            self.disable()
+            raise ValueError('clock')
         elapsed=0 if self.last is None else now-self.last
         self.last=now
         key=None if d is None else (d['boot'],d['session'],d['generation'])
@@ -141,27 +165,37 @@ class Model:
         gap=elapsed<0 or elapsed>.100000001
         changed=key!=self.identity
         self.identity=key
-        if gap or changed or not admitted(d):
+        expired=self.active and now-self.observed_at>=self.horizon(self.input)
+        replayed=self.active and (token!=self.accepted_token and
+                  (not new or (not changed and token[1]<=self.accepted_token[1]))) if d is not None else False
+        if gap or changed or expired or replayed or not admitted(d):
             self.disable()
             self.blocked=token
-            # Identity change intentionally suppresses even the first ACTIVE sample.
             return self.snapshot()
         if not self.active:
             if not new or token==self.blocked: return self.snapshot()
             self.active=True
             self.input=dict(d)
-            self.step(d)
+            self.observed_at=now
+            self.accepted_token=token
+            # Neutral crossing; no artificial 1ms advance at the observation.
+            self.targets=[self.p.left.trim,self.p.right.trim]
+            self.pulses=[pulse(a) for a in self.targets]
+            self.frame_count=1
             return self.snapshot()
         self.remainder+=elapsed
         count=int((self.remainder+1e-12)/DT)
         self.remainder=max(0,self.remainder-count*DT)
         for _ in range(count): self.step(self.input)
-        self.input=dict(d)
+        if new and token!=self.accepted_token:
+            self.input=dict(d)
+            self.observed_at=now
+            self.accepted_token=token
         return self.snapshot()
 
     def snapshot(self):
-        out=dict(model_state='ACTIVE' if self.active else 'DISABLED',phase_model=self.phase,flap_hz=self.frequency)
+        out=dict(model_state='ACTIVE' if self.active else 'DISABLED',phase_model=self.phase,flap_hz=self.frequency,model_elapsed_s=self.model_steps*DT,pwm_frames=self.frame_count)
         for i,k in enumerate(('left','right')):
             p=self.plants[i]
-            out.update({k+'_target_deg':self.targets[i],k+'_pwm_us':self.pulses[i],k+'_angle_deg':p.angle,k+'_speed_deg_s':p.velocity,k+'_error_deg':None if self.targets[i] is None else self.targets[i]-p.angle,k+'_limited':int(self.saturation[i]),k+'_demand_deg_s':self.demand[i]})
+            out.update({k+'_target_deg':self.targets[i],k+'_pwm_us':self.pulses[i],k+'_angle_deg':p.angle,k+'_speed_deg_s':p.velocity,k+'_error_deg':None if self.targets[i] is None else self.targets[i]-p.angle,k+'_limited':int(self.saturation[i]),k+'_rate_limited':int(self.rate_limited[i]),k+'_travel_limited':int(self.travel_limited[i]),k+'_demand_deg_s':self.demand[i],k+'_peak_demand_deg_s':self.peak_demand[i],k+'_demand_exceeds_speed':int(self.peak_demand[i]>p.p.speed)})
         return out
