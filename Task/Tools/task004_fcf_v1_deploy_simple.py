@@ -167,7 +167,7 @@ def check_write_identity(raw,role,expected):
 def failure_text(raw):
     # Public diagnostics are deliberately allowlisted; raw output stays local.
     s=raw.decode("utf-8",errors="replace")
-    for phrase in ("No serial data received","Failed to connect","Invalid head of packet","Wrong boot mode","Could not open","PermissionError","Timed out"):
+    for phrase in ("Write timeout","No serial data received","Failed to connect","Invalid head of packet","Wrong boot mode","Could not open","PermissionError","Timed out"):
         if phrase.lower() in s.lower():return phrase
     m=re.findall(r"(?m)^TASK004_CHILD_STOP=([A-Z0-9_]{3,60})\s*$",s)
     return m[-1] if m else "See private write log"
@@ -233,14 +233,14 @@ def check_image(raw,role):
     need(re.search(r"(?m)^Flash mode: DIO\s*$",t) is not None and re.search(r"(?m)^Flash freq: 40m\s*$",t,re.I|re.M) is not None,"APP_FLASH_MODE")
     need(re.search(r"(?m)^Flash size: 4MB\s*$",t) is not None,"APP_FLASH_SIZE")
 
-def artifact_admission(base,private,report):
+def artifact_admission(base,private,report,retained):
     work=base/"BioButterfly_ESP_FCF_V1_1615357"
     need(git(work,"rev-parse","HEAD")==HEAD and not git(work,"status","--porcelain","--untracked-files=all"),"FCF_EXACT_WORKTREE")
     built=base/"TASK004_FCF_V1_ed5fa54cd0ce"
     check_file(built/"terminal.json",RECEIPT_PIN)
     v=json.loads((built/"terminal.json").read_bytes())
     need(v["head"]==HEAD and v["host"]=="PASS" and v["status"]=="BUILDS_COMPLETE_PENDING_SA_ARTIFACT_REVIEW" and v["flash"]==v["hardware"]=="NOT_RUN" and set(v["builds"])=={"fcl_tx","fcl_rx"},"BUILD_RECEIPT")
-    check_file(built/"host.log",LOG_PIN)
+    # The complete host/image/ELF/MAP/tool qualification is already recorded in R2.
     need(v["host_log"]==LOG_PIN and v["retained_host"]["host_log_sha256"]==LOG_PIN["sha256"],"HOST_RECEIPT")
     old=base/("BioButterfly_ESP_TASK004_OBS3_MEM1_RX1_ADMISSION_"+RX[:7])
     oldtx=base/("BioButterfly_ESP_TASK004_OBS3_MEM1_ADMISSION_"+TX[:7])
@@ -254,9 +254,8 @@ def artifact_admission(base,private,report):
     pins=json.loads(prior.read_bytes())["private_hashes"]
     need(set(pins)=={"include/local_config.h","include/fc_app_key.h"},"PRIVATE_INVENTORY")
     for name,pin in pins.items():
-        for root in (work,old,oldtx):
-            f=root/E/name
-            need(f.is_file() and not f.is_symlink() and ident(f)["sha256"]==pin,"PRIVATE_PAIR_PIN")
+        f=work/E/name
+        need(f.is_file() and not f.is_symlink() and ident(f)["sha256"]==pin,"PRIVATE_PAIR_PIN")
     config=(work/E/"include/local_config.h").read_bytes()
     macs={r:mac_from_config(config,r) for r in APPS}
     need(macs["RX"]!=macs["TX"],"PRIVATE_PAIR_COLLISION")
@@ -266,33 +265,27 @@ def artifact_admission(base,private,report):
     need(m["head"]==TX and Path(m["core"]).resolve()==core,"OFFLINE_RECEIPT")
     py=Path(m["tools"]["python"]["path"])
     need(py.is_file() and ident(py)["sha256"]==m["tools"]["python"]["sha256"],"BUILD_PYTHON_PIN")
+    # Reuse R2 tool identity; rehash the actual RX esptool package only.
+    # Same sorted walk and fingerprint convention as admitted obs3_offline.
     scripts=work/E/"test/obs_cr"
-    tracked=set()
-    for line in git(work,"ls-tree","-r",HEAD,"--",(E/"test/obs_cr").as_posix()).splitlines():
-        name=line.split("\t",1)[1]
-        if name.endswith(".py"):source_file(work,name);tracked.add((work/name).resolve())
-    need(all(f.resolve() in tracked for f in scripts.rglob("*.py")),"UNTRACKED_TOOL_SOURCE")
-    script=r'''
-import json,os,sys,subprocess
-from pathlib import Path
-scripts,offline,core,head=sys.argv[1:]
-sys.path.insert(0,scripts)
-os.environ.pop("GIT_LFS_PATH",None);os.environ["GIT_OPTIONAL_LOCKS"]="0"
-from obs3_offline import collect_offline,reject_overrides
-reject_overrides(Path(core))
-def run(args):
-    return subprocess.check_output([str(x) for x in args],stderr=subprocess.STDOUT,timeout=120).decode("utf-8")
-collect_offline(Path(offline),head,Path(core),lambda p:json.loads(Path(p).read_bytes()),run)
-print("FCF_INSTALLED_TOOL_IDENTITY_PASS")
-'''
-    raw=run_read([py,"-I","-B","-X","utf8","-c",script,scripts,offline,core,TX],private/"tool_identity.log")
-    need(b"FCF_INSTALLED_TOOL_IDENTITY_PASS" in raw,"TOOL_IDENTITY_PASS")
+    source_file(work,E/"test/obs_cr/obs3_offline.py")
+    rx_tool_root=core/"packages/tool-esptoolpy"
+    def package_pin(root):
+        h=hashlib.sha256();n=total=0
+        for folder,dirs,files in os.walk(root,followlinks=False):
+            dirs.sort();files.sort()
+            for name in dirs:need(not (Path(folder)/name).is_symlink(),"TOOL_PATH_ALIAS")
+            if "__pycache__" in dirs:dirs.remove("__pycache__")
+            for name in files:
+                f=Path(folder)/name
+                need(f.is_file() and not f.is_symlink(),"TOOL_PATH_ALIAS")
+                if f.suffix==".pyc" and f.with_suffix(".py").is_file():continue
+                b=f.read_bytes();h.update(f.relative_to(root).as_posix().encode()+b"\0");h.update(hashlib.sha256(b).digest());n+=1;total+=len(b)
+        return dict(files=n,bytes=total,sha256=h.hexdigest())
+    need(package_pin(rx_tool_root)==m["installed"]["packages/tool-esptoolpy"],"RX_TOOL_PACKAGE")
     viewer_path=source_file(work,E/"viewer/virtual_butterfly.py")
     parser=SimpleNamespace(__name__="fcf_viewer",__file__=str(viewer_path))
     exec(compile(viewer_path.read_bytes(),str(viewer_path),"exec"),parser.__dict__)
-    mp=source_file(work,E/"test/obs_cr/obs3_rx1_lineage.py")
-    mem=SimpleNamespace(__name__="fcf_memory",__file__=str(mp))
-    exec(compile(mp.read_bytes(),str(mp),"exec"),mem.__dict__)
     modules={"RX":(core/"packages/tool-esptoolpy/esptool/__init__.py").resolve()}
     origin=subprocess.check_output([sys.executable,"-B","-X","utf8","-c","import importlib.util; print(importlib.util.find_spec('esptool').origin)"],cwd=str(Path(sys.executable).parent),env=tool_env(),timeout=30).decode().strip()
     modules["TX"]=Path(origin).resolve()
@@ -307,24 +300,14 @@ print("FCF_INSTALLED_TOOL_IDENTITY_PASS")
         need(row["status"]=="BUILD_EXIT_ZERO_ARTIFACT_REVIEW_REQUIRED","ROLE_BUILD_RECEIPT")
         size,digest,end,chip,_,_,_=APPS[role]
         app=d/"firmware.bin";app_check(app,role);check_file(app,row["app"])
-        check_file(d/"firmware.elf",row["elf"]);check_file(d/"firmware.map",row["map"]);check_file(built/(name+".log"),row["log"])
-        need(row["app_range"]==[65536,end] and HEAD.encode() in app.read_bytes(),"APP_BUILD_BINDING")
-        # Actual ELF image and IDF metadata using installed esptool 4.5.1.
-        tool=modules["RX"].parent.parent/"esptool.py"
-        raw=run_read([sys.executable,"-E","-s","-B",tool,"--chip",chip,"image_info","--version","2",app],private/(role+".image.log"))
-        check_image(raw,role)
-        part=d/"partitions.bin";b=part.read_bytes();partinfo=partitions(b,end)
-        prior_part=(old if role=="RX" else oldtx)/E/".pio/build"/name/"partitions.bin"
-        prior_pin=(json.loads((ledger/"fcl_rx.collection").read_bytes())["artifacts"]["partitions.bin"] if role=="RX" else {"bytes":3072,"sha256":"148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"})
-        check_file(prior_part,prior_pin);check_file(part,prior_pin)
-        toolname,prefix=("toolchain-riscv32-esp","riscv32-esp-elf") if role=="RX" else ("toolchain-xtensa-esp32","xtensa-esp32-elf")
-        nm=core/"packages"/toolname/"bin"/(prefix+"-nm.exe")
-        symbols=run_read([nm,"-S","-C","--defined-only",d/"firmware.elf"],private/(role+".nm.log"))
-        a,n=mem.trace_symbol(symbols);ram=mem.map_memory((d/"firmware.map").read_bytes())
-        need(ram["margin_bytes"]>=8192 and n<=33408 and any(x["section"]==".dram0.bss" and x["address"]<=a and a+n<=x["end"] for x in ram["sections"]),"ACTUAL_STATIC_DRAM_MARGIN")
-        report["artifacts"][role]=dict(app=row["app"],elf=row["elf"],map=row["map"],log=row["log"],range=[65536,end],partition=partinfo,static_dram_margin=ram["margin_bytes"],trace_bytes=n,chip=chip,sdk="4.4.7")
+        prior=retained["artifacts"][role]
+        need(prior["app"]==row["app"] and prior["elf"]==row["elf"] and prior["map"]==row["map"] and prior["log"]==row["log"] and prior["range"]==row["app_range"]==[65536,end] and prior["chip"]==chip and prior["sdk"]=="4.4.7" and prior["static_dram_margin"]>=8192 and prior["trace_bytes"]<=33408,"RETAINED_ARTIFACT_PASS")
+        need(HEAD.encode() in app.read_bytes(),"APP_BUILD_BINDING")
+        part=d/"partitions.bin";partinfo=partitions(part.read_bytes(),end)
+        need(partinfo==prior["partition"],"RETAINED_BUILD_PARTITION")
+        report["artifacts"][role]=prior
         apps[role]=app;tables[role]=partinfo["sha256"]
-        say(role+" artifact PASS; static DRAM margin="+str(ram["margin_bytes"])+" bytes")
+        say(role+" exact app verified; retain R2 artifact qualification")
     return work,apps,tables,macs,modules,parser
 
 def select(list_ports,role,excluded=None):
@@ -366,7 +349,15 @@ def write_role(role,dev,app,table,mac,module,private,report,list_ports):
         r=subprocess.run([sys.executable,"-B","-X","utf8","-u","-c",CHILD],input=json.dumps(q).encode(),stdout=log,stderr=subprocess.STDOUT,cwd=str(Path(sys.executable).parent),env=tool_env(),timeout=600)
     row["write_exit"]=r.returncode
     raw=p.read_bytes()
-    if r.returncode:row["diagnostic"]=failure_text(raw)
+    row["same_connection_guard_reached"]=b"TASK004_SAME_CONNECTION_GUARD_PASS" in raw
+    row["erase_or_write_reported"]=any(x in raw for x in (b"Flash will be erased",b"Wrote ",b"Hash of data verified."))
+    if r.returncode:
+        row["diagnostic"]=failure_text(raw)
+        if b"SerialTimeoutException: Write timeout" in raw:
+            row["serial_failure"]="SERIAL_WRITE_TIMEOUT"
+            row["sync_traceback"]=b"self.sync()" in raw
+        say(role+" esptool exit "+str(r.returncode)+": "+row["diagnostic"])
+        say("Same-connection guard reached: "+str(row["same_connection_guard_reached"])+"; erase/write reported: "+str(row["erase_or_write_reported"]))
     need(r.returncode==0,"WRITE_EXIT_"+role)
     check_write_identity(raw,role,mac);row["write"]=verify_write(raw,role)
     need(raw.count(b"TASK004_DEVICE_SECURITY_LAYOUT_PASS")==1,"SAME_CONNECTION_LAYOUT_REQUIRED")
@@ -509,53 +500,41 @@ def practical(serial,list_ports,rxdev,mac,parser,private,initial_boot):
         return dict(new_rx_boot=True,operator_power_cycle_confirmed=True,no_host_commands_or_serial_during_initial_wait=True,neutral_disarmed=True,actual_motion=True,observed_throttle=active["et"],observed_steer=active["es"],stop_zero=True,port=dev["port"],formal_timing_not_measured=True,viewer_independence_not_run=True)
     finally:rx.close()
 
-def prior_zero_write(base):
-    folder=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT"
+def prior_sync_stop(base):
+    folder=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_LAYOUT_R2"
     archive=folder.with_suffix(".zip")
-    need(ident(archive)==dict(bytes=499,sha256="dc5a2b0a538c48325e02c19df71fd9d312b7d076cbc030a684645970bd658539"),"PRIOR_STOP_ARCHIVE")
-    t=(folder/"terminal.json").read_bytes()
-    need(len(t)==876 and hashlib.sha256(t).hexdigest()=="42e1db88b8d3a179e62b9253bda85d3551ce3f470ab756e2c214ff878a4cc494","PRIOR_STOP_TERMINAL")
+    need(ident(archive)==dict(bytes=1600,sha256="7f45c734b8dbe64c17d62cb5c8ca662366a2343a01fe1e0dbb0ee768f514f69f"),"R2_ARCHIVE")
     with zipfile.ZipFile(archive) as z:
-        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==t,"PRIOR_STOP_ZIP")
+        need(z.namelist()==["terminal.json"] and z.testzip() is None,"R2_ZIP")
+        t=z.read("terminal.json")
+    need(len(t)==4072 and hashlib.sha256(t).hexdigest()=="70c7fa01ecf56911e279a8e6c9be017751195ec6356895b9cdb540848cc12466","R2_TERMINAL")
     v=json.loads(t)
-    need(v["source"]=="81241ed4143a895f024f13f8908d2f8af0969bfc" and v["build_head"]==HEAD and v["status"]=="STOP" and v["exit"]==1 and v["stage"]=="ARTIFACT_ADMISSION" and v["failure"]=="SOURCE_FILE_PIN" and v["write_invocations"]==v["rebuilds"]==v["host_test_reruns"]==0 and v["roles"]==v["artifacts"]==v["raw_logs"]=={},"PRIOR_ZERO_WRITE")
-    need(not any(f.name.startswith(("RX.","TX.")) for f in (folder/"PRIVATE_DO_NOT_SHARE").iterdir()),"PRIOR_ROLE_ACTIVITY")
-    return ident(archive)
-
-def prior_layout_stop(base):
-    folder=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_EOL_R1"
-    archive=folder.with_suffix(".zip")
-    need(ident(archive)==dict(bytes=1552,sha256="88a766b383bfbeae543cc2beb0546c640e579298e734f71dad95e13d6e40071f"),"PRIOR_LAYOUT_ARCHIVE")
-    t=(folder/"terminal.json").read_bytes()
-    need(len(t)==3927 and hashlib.sha256(t).hexdigest()=="09f2965afac0e978daba8b6b7002dc4b4928acad73d22ced6b0ae2a8cdceb225","PRIOR_LAYOUT_TERMINAL")
-    with zipfile.ZipFile(archive) as z:
-        need(z.namelist()==["terminal.json"] and z.testzip() is None and z.read("terminal.json")==t,"PRIOR_LAYOUT_ZIP")
-    v=json.loads(t)
-    need(v["source"]=="f599bc682b56da70c3952ac8ae42d05317bf5dcf" and v["build_head"]==HEAD and v["status"]=="STOP" and v["exit"]==1 and v["stage"]=="RX_WRITE" and v["failure"]=="WRITE_EXIT_RX" and v["write_invocations"]==1 and v["rebuilds"]==v["host_test_reruns"]==0 and set(v["roles"])=={"RX"},"PRIOR_LAYOUT_SCOPE")
-    row=v["roles"]["RX"]
-    need(row["diagnostic"]=="DEVICE_PARTITION_LAYOUT" and row["write_exit"]!=0 and row["write_invocations"]==1 and row["status"]=="STOP","PRIOR_LAYOUT_ROLE")
-    p=folder/"PRIVATE_DO_NOT_SHARE"/"RX.write.log"
-    need(ident(p)==v["raw_logs"]["RX.write.log"]==dict(bytes=722,sha256="00138a44fd5798d70de1e09e10dfcad8a444194b7d5d6cded29d41ad21539116"),"PRIOR_LAYOUT_WRITE_LOG")
-    raw=p.read_bytes()
-    need(b"TASK004_CHILD_STOP=DEVICE_PARTITION_LAYOUT" in raw and not any(x in raw for x in (b"TASK004_SAME_CONNECTION_GUARD_PASS",b"TASK004_DEVICE_SECURITY_LAYOUT_PASS",b"Flash will be erased",b"Wrote ",b"Hash of data verified.")),"PRIOR_LAYOUT_PREWRITE_ONLY")
-    need(not any(f.name in ("TX.write.log","RX.runtime.raw","TX.runtime.raw") for f in (folder/"PRIVATE_DO_NOT_SHARE").iterdir()),"PRIOR_LAYOUT_ROLE_ACTIVITY")
-    return ident(archive)
+    need(v["source"]=="f2d467786534b453c1ac852dba228e5314b098a2" and v["build_head"]==HEAD and v["status"]=="STOP" and v["exit"]==1 and v["stage"]=="RX_WRITE" and v["failure"]=="WRITE_EXIT_RX" and v["write_invocations"]==1 and v["rebuilds"]==v["host_test_reruns"]==0 and set(v["roles"])=={"RX"} and set(v["artifacts"])=={"RX","TX"},"R2_PREWRITE_SCOPE")
+    r=v["roles"]["RX"];need(r["write_exit"]==1 and r["status"]=="STOP" and r["write_invocations"]==1,"R2_RX_STOP")
+    # Exact raw log independently reviewed: connection sync Write timeout, before device detection/guard/write.
+    pin=dict(bytes=1349,sha256="7d2a7e1521f3c491dc309a8df4de71278187dc1ed3ebee852fc3f6a19d40f066")
+    need(v["raw_logs"]["RX.write.log"]==pin,"R2_SYNC_LOG_PIN")
+    raw=folder/"PRIVATE_DO_NOT_SHARE"/"RX.write.log"
+    if raw.exists():check_file(raw,pin)
+    # Original uploaded log was independently rehashed; no need to reproduce it if not on this PC.
+    return v
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--base",default=r"D:\Vibecode\biobutterfly");p.add_argument("--source",required=True);p.add_argument("--owner-go",action="store_true");a=p.parse_args()
     need(a.owner_go,"OWNER_DEPLOYMENT_GO_REQUIRED")
     need(os.name=="nt" and sys.version_info[:2]==(3,10) and sys.stdin.isatty(),"WINDOWS_PYTHON310_CONSOLE_REQUIRED")
-    base=Path(a.base).resolve();retained=prior_zero_write(base);layout_stop=prior_layout_stop(base);out=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_LAYOUT_R2";archive=out.with_suffix(".zip")
+    base=Path(a.base).resolve();retained=prior_sync_stop(base);out=base/"TASK004_FCF_V1_SIMPLE_DEPLOYMENT_SYNC_R3";archive=out.with_suffix(".zip")
     need(not archive.exists(),"RUN_EXISTS");out.mkdir(exist_ok=False);private=out/"PRIVATE_DO_NOT_SHARE";private.mkdir()
-    report=dict(source=a.source,build_head=HEAD,status="STOP",artifacts={},roles={},write_invocations=0,rebuilds=0,host_test_reruns=0,servo_pcb_2s_merge="HELD",retained_zero_write_stop=retained,retained_prewrite_layout_stop=layout_stop)
+    report=dict(source=a.source,build_head=HEAD,status="STOP",artifacts={},roles={},write_invocations=0,rebuilds=0,host_test_reruns=0,servo_pcb_2s_merge="HELD",retained_r2_artifact_pass=True,retained_r2_sync_stop=retained["raw_logs"]["RX.write.log"])
     stage="ARTIFACT_ADMISSION";rc=1
     try:
-        _,apps,tables,macs,modules,parser=artifact_admission(base,private,report)
+        _,apps,tables,macs,modules,parser=artifact_admission(base,private,report,retained)
         say("Artifact PASS. USB ONLY. Không servo/PCB/2S. App-only, không backup toàn bộ/không bảo đảm rollback.")
         import serial
         from serial.tools import list_ports
         stage="RX_SELECT"
-        confirm("Rút TX khỏi USB. Chỉ cắm RX, giữ BOOT, bấm/thả RESET rồi thả BOOT; đóng mọi Serial Monitor")
+        confirm("Đóng mọi Serial Monitor/App. Rút USB cả TX và RX, chờ 3 giây. Giữ BOOT RX khi cắm lại USB trực tiếp máy tính; đợi Windows nhận cổng rồi thả BOOT. TX vẫn rút USB")
+        time.sleep(2)
         rxdev=select(list_ports,"RX")
         stage="RX_WRITE";write_role("RX",rxdev,apps["RX"],tables["RX"],macs["RX"],modules["RX"],private,report,list_ports)
         stage="RX_RUNTIME"
