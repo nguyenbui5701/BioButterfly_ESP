@@ -91,6 +91,22 @@ class Tests(unittest.TestCase):
         self.assertAlmostEqual((m.phase-old)%1,4*DT)
         self.assertTrue(all(math.isfinite(v) for v in m.demand))
 
+    def test_pwm_latch_is_causal(self):
+        m=Model(Profile(left=Servo(tau=.001,delay_ms=0,deadband=0),right=Servo(tau=.001,delay_ms=0,deadband=0)))
+        m.update(sample(),0,True);m.update(sample(2),.001,True)
+        m.ramp=1.;m.phase=.20
+        for _ in range(3):m.step(sample(2))
+        self.assertEqual(m.plants[0].angle,0)
+        m.step(sample(2));self.assertNotEqual(m.pulses[0],1520);self.assertEqual(m.plants[0].angle,0)
+        m.step(sample(2));self.assertGreater(m.plants[0].angle,0)
+
+    def test_old_sample_after_stop(self):
+        m=Model();m.update(sample(),0,True);m.update(sample(2),.01,True)
+        self.assertIsNone(m.update(sample(3,mode=4,valid=0,enable=0,et=0),.02,True)['left_pwm_us'])
+        self.assertIsNone(m.update(sample(2),.03,True)['left_pwm_us'])
+        self.assertIsNone(m.update(sample(3),.04,True)['left_pwm_us'])
+        self.assertIsNotNone(m.update(sample(4),.05,True)['left_pwm_us'])
+
     def test_observation(self):
         o=Observation(BUILD);self.assertIsNone(o.read(wire(1),0)[0]);self.assertTrue(o.read(wire(2),.1)[1]);self.assertIsNone(o.read(b'',.6)[0]);self.assertIsNone(o.read(wire(3,build='a'*40),.7)[0])
     def test_replay(self):

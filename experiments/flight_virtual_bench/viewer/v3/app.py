@@ -1,5 +1,5 @@
 """Virtual Servo Dynamics V3 — read-only host simulation; no actuator control."""
-import argparse, csv, io, json, math, sys, time, zipfile, zlib
+import argparse, csv, hashlib, io, json, math, sys, time, zipfile, zlib
 from collections import deque
 from pathlib import Path
 from tempfile import mkdtemp
@@ -51,7 +51,7 @@ class Evidence:
         if self.closed: return None
         self.closed=True
         self.f.close()
-        summary=dict(schema='BUTTERFLY_V3_MODEL_V1',expected_build=BUILD,source=self.source,profile=provenance(self.profile),rows=self.rows,events=self.events,modes=self.modes,sessions=len(self.sessions),model_active_rows=self.active,limited_rows=self.limit_hits,truncated=self.rows>=LIMIT,error=self.error,limitation='Host model only; no measured electrical PWM, angle, forces, RF delivery or flight claim.')
+        summary=dict(schema='BUTTERFLY_V3_MODEL_V2',source_sha256={n:hashlib.sha256(Path(__file__).with_name(n).read_bytes()).hexdigest() for n in ('model.py','app.py')},expected_build=BUILD,source=self.source,profile=provenance(self.profile),rows=self.rows,events=self.events,modes=self.modes,sessions=len(self.sessions),model_active_rows=self.active,limited_rows=self.limit_hits,truncated=self.rows>=LIMIT,error=self.error,limitation='Host model only; no measured electrical PWM, angle, forces, RF delivery or flight claim.')
         (self.folder/'summary.json').write_text(json.dumps(summary,indent=2)+'\n',encoding='utf8')
         archive=self.folder.with_suffix('.zip')
         with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED) as z:
@@ -79,7 +79,6 @@ def read_rows(path):
 def replay(path,out,profile):
     model=Model(profile)
     rec=Evidence(out,profile,'V2 observed CSV replay (not raw wire)')
-    last=None
     previous=None
     stamp=None
     t=0.
@@ -101,14 +100,14 @@ def replay(path,out,profile):
                 d=decode_row(row)
                 if d['build']!=BUILD: raise ValueError('wrong replay build')
                 if previous and (d['boot'],d['build'])==(previous['boot'],previous['build']) and (d['sample']<=previous['sample'] or not 0<((d['ms']-previous['ms'])&0xffffffff)<0x80000000): raise ValueError('replayed sample')
-                previous=last=d;stamp=now
+                previous=d;stamp=now
                 # Reconstruct an observation, not original authenticated wire evidence.
                 body=('VCO1,'+','.join(row[k] for k in FIELDS)).encode('ascii')
                 observed,new=obs.read(body+b','+format(zlib.crc32(body),'08x').encode('ascii')+b'\n',now)
                 result=model.update(observed,now,new)
                 rec.record(now,event,d,result,stamp,row)
-            elif event in ('UNKNOWN / STALE','DISCONNECTED') or event.startswith('RX_STOP_REASON_'):
-                last=stamp=None
+            elif event in ('UNKNOWN / STALE','DISCONNECTED','MODEL_SCHEDULER_GAP') or event.startswith('RX_STOP_REASON_'):
+                stamp=None
                 obs.reset()
                 rec.record(now,event,None,model.update(None,now))
             else:
@@ -159,16 +158,67 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
     plot=tk.Canvas(root,bg='#172c40',height=220,highlightthickness=0);plot.pack(fill='both',expand=True,padx=10,pady=6)
     chart=tk.StringVar(value='Angle')
     tk.OptionMenu(root,chart,'Angle','PWM','Speed','Error').pack()
-    label('MODEL ONLY | grey target, cyan modeled left, amber modeled right | no real PWM')
+    label('MODEL ONLY | grey planner target, white held command, cyan/amber modeled angles')
     label('REFERENCE: 333Hz / 750deg/s at 7.4V | ASSUMED: travel, dynamics and geometry | MEASURED: none',10)
     obs=Observation(BUILD);model=Model(profile);history=deque(maxlen=180)
     start=time.monotonic();h=None;last_open=-10.;last_state=None;last_key=None;stamp=None;last_log=-1.
+    settings_window=None
     try: rec=Evidence(out,profile,'live read-only VCO1')
     except OSError: rec=None
     timer=None
+    def open_settings():
+        nonlocal settings_window
+        if settings_window is not None and settings_window.winfo_exists():
+            settings_window.lift();return
+        win=settings_window=tk.Toplevel(root);win.title('Simulation settings — host only')
+        tk.Label(win,text='ASSUMED model parameters. Apply only with fresh RX non-ACTIVE state.').grid(row=0,column=0,columnspan=3,padx=8,pady=8)
+        values={}
+        def entry(row,key,value,column=1):
+            e=tk.Entry(win,name=key,width=12);e.insert(0,str(value));e.grid(row=row,column=column,padx=5,pady=2);values[key]=e
+        wave=tk.StringVar(win,value=profile.wave);fixed=tk.BooleanVar(win,value=profile.fixed)
+        tk.Label(win,text='Waveform').grid(row=1,column=0,sticky='w');tk.OptionMenu(win,wave,'triangle','sine').grid(row=1,column=1)
+        tk.Checkbutton(win,text='Fixed amplitude',variable=fixed).grid(row=1,column=2)
+        for row,(key,value) in enumerate((('upper',profile.upper),('lower',profile.lower),('gain',profile.gain)),2):
+            tk.Label(win,text=key).grid(row=row,column=0,sticky='w');entry(row,key,value)
+        tk.Label(win,text='Left').grid(row=5,column=1);tk.Label(win,text='Right').grid(row=5,column=2)
+        for row,key in enumerate(('trim','tau','delay_ms','speed','deadband'),6):
+            tk.Label(win,text=key).grid(row=row,column=0,sticky='w')
+            for col,side in enumerate(('left','right'),1):entry(row,side+'_'+key,getattr(getattr(profile,side),key),col)
+        feedback=tk.Label(win,name='feedback',text='',wraplength=480,justify='left');feedback.grid(row=12,column=0,columnspan=3,pady=5)
+        def apply():
+            nonlocal model,profile,rec,last_state,last_key,stamp,last_log
+            now=time.monotonic();d=obs.stream.view(now)
+            if h is None or d is None or d['build']!=BUILD or d['mode']==3 or model.active:
+                feedback.config(text='REJECTED: fresh non-ACTIVE RX state required');return
+            try:
+                def servo(side):return Servo(**{key:(int if key=='delay_ms' else float)(values[side+'_'+key].get()) for key in ('trim','tau','delay_ms','speed','deadband')})
+                candidate=Profile(wave.get(),fixed.get(),*[float(values[k].get()) for k in ('upper','lower','gain')],servo('left'),servo('right'))
+            except (ValueError,TypeError) as e:
+                feedback.config(text='REJECTED: '+str(e));return
+            if candidate==profile:
+                feedback.config(text='No change');return
+            try: next_rec=Evidence(out,candidate,'live read-only VCO1 / profile change')
+            except OSError as e:
+                feedback.config(text='REJECTED: evidence unavailable: '+type(e).__name__);return
+            try:
+                if rec:print('RESULT:',rec.finish(),flush=True)
+            except (OSError,ValueError) as e:
+                next_rec.error=type(e).__name__
+                try:next_rec.finish()
+                except (OSError,ValueError):pass
+                rec=None;feedback.config(text='REJECTED: previous evidence export failed');return
+            replacement=Model(candidate)
+            for old,new in zip(model.plants,replacement.plants):
+                new.angle=old.angle;new.reset()
+            model,profile,rec=replacement,candidate,next_rec
+            history.clear();last_state=last_key=stamp=None;last_log=-1.
+            rec.record(now-start,'PROFILE_APPLIED',None,model.snapshot())
+            feedback.config(text='APPLIED: new host-only evidence segment; no RX command')
+        tk.Button(win,text='Apply simulation profile',command=apply).grid(row=11,column=0,columnspan=3,pady=5)
+    tk.Button(root,text='Simulation settings',command=open_settings).pack()
     def tick():
         nonlocal h,last_open,last_state,last_key,stamp,last_log,timer
-        now=time.monotonic();t=now-start
+        now=time.monotonic()
         if h is None and now-last_open>=1:
             last_open=now;candidate=None
             try:
@@ -180,16 +230,20 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
                     except OSError:pass
         d=None;new=False
         if h is not None:
-            try:d,new=obs.read(h.read(4096),now)
+            try:
+                raw=h.read(4096);now=time.monotonic();d,new=obs.read(raw,now)
             except (OSError,serial.SerialException):
                 try:h.close()
                 except OSError:pass
                 finally:h=None;obs.reset()
+        now=time.monotonic();t=now-start
+        gap=model.last is not None and now-model.last>.100000001
         state='DISCONNECTED' if h is None else 'UNKNOWN / STALE' if d is None else 'LIVE'
         if new: stamp=t
         if d is None: stamp=None
         m=model.update(d,now,new)
         if rec:
+            if gap:rec.record(t,'MODEL_SCHEDULER_GAP',None,m,stamp)
             if state!=last_state: rec.record(t,state,None,m,stamp)
             if new and d is not None:
                 key=(d['boot'],d['session'],d['generation'],d['mode'],d['reason'])
@@ -202,15 +256,24 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
         last_state=state
         status.config(text=f'RX USB {state} | TX RF UNKNOWN' if d is None else f"RX USB LIVE | TX RF {'HEALTHY' if d['radio'] and d['valid'] else 'UNCONFIRMED'} | {MODES[d['mode']]} | {REASONS[d['reason']]} | session {d['session']} gen {d['generation']} | age {d['age']} ms")
         inputs.config(text='INPUT UNKNOWN' if d is None or not d['valid'] else ' '.join(f'{k.upper()} {d[k]:+5}' for k in AXES)+' | '+ ' '.join(f"{k}:{int(bool(d['buttons']&(1<<i)))}" for i,k in enumerate(BUTTONS)))
-        detail.config(text=f"{m['model_state']} | {m['flap_hz']:.2f} Hz | PWM L/R {m['left_pwm_us']}/{m['right_pwm_us']} us | "+('LIMIT' if m['left_limited'] or m['right_limited'] else ''))
+        detail.config(text=f"{m['model_state']} | {m['flap_hz']:.2f} Hz | PWM L/R {m['left_pwm_us']}/{m['right_pwm_us']} us | "+('RATE LIMIT ' if m['left_rate_limited'] or m['right_rate_limited'] else '')+('TRAVEL LIMIT' if m['left_travel_limited'] or m['right_travel_limited'] else ''))
         detail.config(text=detail.cget('text')+' | '+('DEMAND > SPEED (since activation)' if m['left_demand_exceeds_speed'] or m['right_demand_exceeds_speed'] else ''))
         log.config(text='Recording unavailable' if rec is None else f"Rows {rec.rows} | "+(rec.error or ('LIMIT' if rec.rows>=LIMIT else 'ZIP on close')))
         wing.delete('all');w=max(1,wing.winfo_width());hh=max(1,wing.winfo_height());cx=w/2;cy=hh*.48
         for side,k,color in [(-1,'left','#5eead4'),(1,'right','#fbbf24')]:
-            angle=m[k+'_angle_deg'];q=math.radians(-side*angle);length=min(w*.34,hh*.8);x=cx+side*30;hx=x+side*45*math.cos(q);hy=cy-45*math.sin(q);tipx=x+side*length*math.cos(q);tipy=cy-length*math.sin(q)
-            wing.create_polygon(hx,hy,tipx,tipy-hh*.25,tipx,tipy+hh*.18,hx,hy+15,fill=color,stipple='gray50',outline=color,width=2)
+            angle=m[k+'_angle_deg'];q=math.radians(-side*angle);length=min(w*.32,hh*.7);x=cx+side*30
+            def point(radial,offset,rotation=q):
+                return (x+side*(radial*math.cos(rotation)-offset*math.sin(rotation)),cy-(radial*math.sin(rotation)+offset*math.cos(rotation)))
+            horn=length*.23;hx,hy=point(horn,0)
+            # Every wing vertex uses the same rigid transform; no GUI shape warping.
+            vertices=[point(r*length,z*length) for r,z in ((.23,0),(.68,.25),(1,.12),(.92,-.19),(.56,-.30),(.23,-.06))]
+            wing.create_polygon(*[v for xy in vertices for v in xy],fill=color,stipple='gray50',outline=color,width=2)
             wing.create_rectangle(x-17,cy-12,x+17,cy+12,fill='#64748b');wing.create_oval(x-5,cy-5,x+5,cy+5,fill='#ffffff');wing.create_line(x,cy,hx,hy,fill='#eab308',width=5)
-            wing.create_text(w*(.25 if side<0 else .75),hh-24,fill=color,text=f"{k.upper()} actual {angle:+.1f}° | target {m[k+'_target_deg'] if m[k+'_target_deg'] is None else round(m[k+'_target_deg'],1)}° | {m[k+'_speed_deg_s']:+.0f}°/s")
+            target=m[k+'_target_deg'];error=m[k+'_error_deg']
+            if target is not None:
+                tx,ty=point(horn,0,math.radians(-side*target));wing.create_line(x,cy,tx,ty,fill='#94a3b8',dash=(4,3),width=2)
+            target_text='OFF' if target is None else f'{target:+.1f}° / err {error:+.1f}°'
+            wing.create_text(w*(.25 if side<0 else .75),hh-24,fill=color,text=f"{k.upper()} actual {angle:+.1f}° | target {target_text} | {m[k+'_speed_deg_s']:+.0f}°/s")
         wing.create_text(cx,12,fill='#e2e8f0',text='Rigid horn / wing schematic (assumed geometry)')
         history.append((t,m));plot.delete('all');w=max(1,plot.winfo_width());hh=max(1,plot.winfo_height())
         for j,(k,color) in enumerate([('left','#5eead4'),('right','#fbbf24')]):
@@ -222,7 +285,7 @@ def live(port,out,profile,serial_module=None,close_after_ms=None):
                     edge=x0+(x1-x0)*us*333/1e6
                     plot.create_line(x0,y0+12,x0,y0-12,edge,y0-12,edge,y0+12,x1,y0+12,fill=color,width=2)
                 continue
-            fields,scale={'Angle':([(k+'_target_deg','#94a3b8'),(k+'_angle_deg',color)],125),'Speed':([(k+'_speed_deg_s',color),(k+'_demand_deg_s','#94a3b8')],4000),'Error':([(k+'_error_deg',color)],250)}[chart.get()]
+            fields,scale={'Angle':([(k+'_target_deg','#94a3b8'),(k+'_held_deg','#e2e8f0'),(k+'_angle_deg',color)],125),'Speed':([(k+'_speed_deg_s',color),(k+'_demand_deg_s','#94a3b8')],4000),'Error':([(k+'_error_deg',color)],250)}[chart.get()]
             for field,c in fields:
                 pts=[]
                 for at,r in history:

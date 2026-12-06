@@ -96,6 +96,8 @@ class Model:
         self.last=None
         self.observed_at=None
         self.accepted_token=None
+        self.seen_boot=None
+        self.seen_sample=0
         self.model_steps=0
         self.remainder=0.
         self.disable()
@@ -140,12 +142,14 @@ class Model:
         self.peak_demand=[max(a,b) for a,b in zip(self.peak_demand,self.demand)]
         # Integer millisecond accumulator: 333 frames per 1000 elapsed steps.
         # The activation frame is at t=0, not an extra elapsed integration tick.
+        # Integrate the interval with the previously held pulse. The new frame
+        # is latched at the interval endpoint, never applied retroactively.
+        self.rate_limited=[p.step(angle_from_pulse(us)) for p,us in zip(self.plants,self.pulses)]
         self.carrier+=HZ
         if self.carrier>=1000:
             self.carrier-=1000
             self.pulses=[pulse(a) for a in self.targets]
             self.frame_count+=1
-        self.rate_limited=[p.step(angle_from_pulse(us)) for p,us in zip(self.plants,self.pulses)]
         self.travel_limited=[scale<1]*2
         self.saturation=[r or q for r,q in zip(self.rate_limited,self.travel_limited)]
         self.model_steps+=1
@@ -162,18 +166,23 @@ class Model:
         self.last=now
         key=None if d is None else (d['boot'],d['session'],d['generation'])
         token=None if d is None else (key,d['sample'])
+        # Independent monotonic watermark survives disable within a boot.
+        fresh_new=bool(new and d is not None and d['build']==BUILD and
+                       (d['boot']!=self.seen_boot or d['sample']>self.seen_sample))
+        if fresh_new:
+            self.seen_boot,self.seen_sample=d['boot'],d['sample']
         gap=elapsed<0 or elapsed>.100000001
         changed=key!=self.identity
         self.identity=key
         expired=self.active and now-self.observed_at>=self.horizon(self.input)
         replayed=self.active and (token!=self.accepted_token and
-                  (not new or (not changed and token[1]<=self.accepted_token[1]))) if d is not None else False
+                  (not fresh_new or (not changed and token[1]<=self.accepted_token[1]))) if d is not None else False
         if gap or changed or expired or replayed or not admitted(d):
             self.disable()
             self.blocked=token
             return self.snapshot()
         if not self.active:
-            if not new or token==self.blocked: return self.snapshot()
+            if not fresh_new or token==self.blocked: return self.snapshot()
             self.active=True
             self.input=dict(d)
             self.observed_at=now
@@ -187,7 +196,7 @@ class Model:
         count=int((self.remainder+1e-12)/DT)
         self.remainder=max(0,self.remainder-count*DT)
         for _ in range(count): self.step(self.input)
-        if new and token!=self.accepted_token:
+        if fresh_new and token!=self.accepted_token:
             self.input=dict(d)
             self.observed_at=now
             self.accepted_token=token
@@ -197,5 +206,5 @@ class Model:
         out=dict(model_state='ACTIVE' if self.active else 'DISABLED',phase_model=self.phase,flap_hz=self.frequency,model_elapsed_s=self.model_steps*DT,pwm_frames=self.frame_count)
         for i,k in enumerate(('left','right')):
             p=self.plants[i]
-            out.update({k+'_target_deg':self.targets[i],k+'_pwm_us':self.pulses[i],k+'_angle_deg':p.angle,k+'_speed_deg_s':p.velocity,k+'_error_deg':None if self.targets[i] is None else self.targets[i]-p.angle,k+'_limited':int(self.saturation[i]),k+'_rate_limited':int(self.rate_limited[i]),k+'_travel_limited':int(self.travel_limited[i]),k+'_demand_deg_s':self.demand[i],k+'_peak_demand_deg_s':self.peak_demand[i],k+'_demand_exceeds_speed':int(self.peak_demand[i]>p.p.speed)})
+            out.update({k+'_target_deg':self.targets[i],k+'_pwm_us':self.pulses[i],k+'_held_deg':None if self.pulses[i] is None else angle_from_pulse(self.pulses[i]),k+'_angle_deg':p.angle,k+'_speed_deg_s':p.velocity,k+'_error_deg':None if self.targets[i] is None else self.targets[i]-p.angle,k+'_limited':int(self.saturation[i]),k+'_rate_limited':int(self.rate_limited[i]),k+'_travel_limited':int(self.travel_limited[i]),k+'_demand_deg_s':self.demand[i],k+'_peak_demand_deg_s':self.peak_demand[i],k+'_demand_exceeds_speed':int(self.peak_demand[i]>p.p.speed)})
         return out
